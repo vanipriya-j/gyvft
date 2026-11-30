@@ -2129,6 +2129,7 @@ export function B2CAdmin({
               <OperationsPageHeader
                 title="Customers"
                 description="People you’re creating thoughtful gifts for."
+                showMetaOnMobile
                 meta={
                   <OperationsCustomerIntake
                     post={intakePost}
@@ -2153,11 +2154,7 @@ export function B2CAdmin({
                   setFilter("active");
                   void navigate("worklist", email);
                 }}
-                onRewards={(customer) => {
-                  setRewardSearch(customer.email);
-                  setInitialRewardTarget(customer.reward_target);
-                  void navigate("rewards");
-                }}
+                rewardsPost={rewardsPost}
                 onRequest={(id) => open(id, "brief")}
               />
             )}

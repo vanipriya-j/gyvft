@@ -28,6 +28,7 @@ import {
   rewardCustomerCoupons,
 } from "@/lib/rewards/operations-report";
 import {
+  operationsCustomerGifts,
   operationsCustomerAccounts,
   operationsCustomerPurchases,
 } from "@/lib/customer/operations-customers";
@@ -120,6 +121,19 @@ describe.skipIf(!uri)(
     afterAll(async () => {
       await sql?.end();
       vi.unstubAllEnvs();
+    });
+    it("shows only the selected customer’s published gifts and requests without writes", async () => {
+      const before = await snapshot();
+      const gifts = await operationsCustomerGifts(a, 0);
+      expect(gifts.gifts.map((g) => g.title).sort()).toEqual([
+        "Delivered gift",
+        "Gift in progress",
+        "Open enquiry",
+      ]);
+      expect((await operationsCustomerGifts(b, 0)).gifts).toEqual([]);
+      expect((await operationsCustomerGifts(a, 1)).gifts).toEqual([]);
+      expect(await snapshot()).toBe(before);
+      expect(state.shop).not.toHaveBeenCalled();
     });
     it("reports accurate saved totals, pending holds and a full account identity without mutating records", async () => {
       const before = await snapshot();

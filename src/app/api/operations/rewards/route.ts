@@ -1,4 +1,11 @@
 import { z } from "zod";
+import { adjustmentInput } from "@/lib/rewards/adjustment-model";
+import {
+  pointAdjustmentStatus,
+  activatePointAdjustments,
+  previewPointAdjustment,
+  applyPointAdjustment,
+} from "@/lib/rewards/manual-adjustments";
 import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { customerJson, customerReply } from "@/lib/customer/api";
@@ -24,6 +31,21 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("adjustment_status") }).strict(),
+  z
+    .object({ op: z.literal("adjustment_setup"), confirm: z.literal(true) })
+    .strict(),
+  z
+    .object({ op: z.literal("adjustment_preview"), input: adjustmentInput })
+    .strict(),
+  z
+    .object({
+      op: z.literal("adjustment_apply"),
+      input: adjustmentInput,
+      token: z.string().min(20).max(2048),
+      confirm: z.literal(true),
+    })
+    .strict(),
   z.object({ op: z.literal("status") }).strict(),
   z
     .object({
@@ -96,6 +118,23 @@ export async function POST(request: Request) {
       );
     const body = command.parse(await customerJson(request, 4096));
     let result: unknown;
+    if (body.op === "adjustment_status")
+      return customerReply({ ok: true, result: await pointAdjustmentStatus() });
+    if (body.op === "adjustment_setup")
+      return customerReply({
+        ok: true,
+        result: await activatePointAdjustments(),
+      });
+    if (body.op === "adjustment_preview")
+      return customerReply({
+        ok: true,
+        result: await previewPointAdjustment(body.input),
+      });
+    if (body.op === "adjustment_apply")
+      return customerReply({
+        ok: true,
+        result: await applyPointAdjustment(body.input, body.token),
+      });
     if (body.op === "customers")
       return customerReply({
         ok: true,

@@ -5,13 +5,17 @@ export function OperationsPageHeader({
   title,
   description,
   meta,
+  showMetaOnMobile = false,
 }: {
   title: string;
   description: string;
   meta?: ReactNode;
+  showMetaOnMobile?: boolean;
 }) {
   return (
-    <header className="ops-page-header">
+    <header
+      className={`ops-page-header${showMetaOnMobile ? " ops-page-header-actions" : ""}`}
+    >
       <div className="ops-page-heading">
         <h1>{title}</h1>
         <p>{description}</p>

@@ -107,14 +107,15 @@ async function reserveReward(
     if (kind === "points") {
       let remaining = points;
       const lots =
-        await tx`SELECT * FROM gyvft_reward_lots WHERE customer_id=${customer} AND expires_at>now() AND earned-spent-held-expired>0 ORDER BY expires_at,order_id FOR UPDATE`;
+        await tx`SELECT * FROM gyvft_reward_lots l WHERE customer_id=${customer} AND expires_at>now() AND earned-spent-held-expired-COALESCE((to_jsonb(l)->>'removed')::int,0)>0 ORDER BY expires_at,order_id FOR UPDATE`;
       for (const lot of lots) {
         const amount = Math.min(
           remaining,
           Number(lot.earned) -
             Number(lot.spent) -
             Number(lot.held) -
-            Number(lot.expired),
+            Number(lot.expired) -
+            Number(lot.removed || 0),
         );
         if (!amount) continue;
         await tx`INSERT INTO gyvft_reward_allocations(coupon_id,order_id,points) VALUES(${id}::uuid,${lot.order_id},${amount})`;

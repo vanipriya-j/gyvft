@@ -10,8 +10,10 @@ import {
 import type { OperationsCustomerRow } from "@/lib/customer/operations-customer-model";
 export function CustomerWhatsApp({
   customer,
+  compact = false,
 }: {
   customer: OperationsCustomerRow;
+  compact?: boolean;
 }) {
   const [kind, setKind] = useState<WhatsAppMessageKind | null>(null),
     [message, setMessage] = useState(""),
@@ -40,22 +42,26 @@ export function CustomerWhatsApp({
   }
   return (
     <>
-      <div className="mt-2 flex flex-col gap-2">
+      <div className={compact ? "ops-customer-contact" : "ops-person-contact"}>
         <button
           type="button"
-          className="app-button"
+          className={compact ? "ops-contact-button" : "app-button"}
+          aria-label="WhatsApp introduction"
+          title="WhatsApp introduction"
           onClick={(e) => open("introduction", e.currentTarget)}
         >
-          <MessageCircle size={16} />
-          WhatsApp introduction
+          {!compact && <MessageCircle size={16} />}
+          {compact ? "Intro" : "WhatsApp introduction"}
         </button>
         <button
           type="button"
-          className="app-button"
+          className={compact ? "ops-contact-button" : "app-button"}
+          aria-label="WhatsApp signup"
+          title="WhatsApp signup"
           onClick={(e) => open("signup", e.currentTarget)}
         >
-          <MessageCircle size={16} />
-          WhatsApp signup
+          {!compact && <MessageCircle size={16} />}
+          {compact ? "Signup" : "WhatsApp signup"}
         </button>
       </div>
       <Dialog.Root
@@ -117,6 +123,7 @@ export function CustomerWhatsApp({
               <textarea
                 className="app-input mt-2 min-h-64 w-full"
                 value={message}
+                rows={8}
                 maxLength={4000}
                 onChange={(e) => setMessage(e.target.value)}
               />

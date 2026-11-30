@@ -1,0 +1,288 @@
+.gyvft-app .ops-customers {
+  padding: 16px;
+}
+.ops-customer-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  max-width: 500px;
+}
+.gyvft-app .ops-customer-search .app-input {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+.ops-customer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin: 8px 0;
+  color: var(--muted-text);
+}
+.ops-customer-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ops-col-name {
+  width: 30%;
+}
+.ops-col-purchases {
+  width: 19%;
+}
+.ops-col-points {
+  width: 10%;
+}
+.ops-col-count {
+  width: 8%;
+}
+.ops-col-contact {
+  width: 25%;
+}
+.ops-customer-table th,
+.ops-customer-table td {
+  padding: 11px 8px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+}
+.ops-customer-table thead th {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-text);
+  font-weight: 500;
+}
+.ops-customer-table small,
+.ops-customer-email {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-text);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ops-customer-name {
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ops-customer-name:hover,
+.ops-customer-name:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ops-customer-value {
+  font: inherit;
+  min-width: 20px;
+  min-height: 32px;
+  text-align: left;
+}
+.ops-customer-value:hover {
+  text-decoration: underline;
+}
+.ops-cell-muted {
+  color: var(--muted-text);
+  font-size: 12px;
+}
+.ops-customer-contact {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+.ops-contact-button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 9px;
+  min-height: 32px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.ops-contact-button:hover {
+  border-color: var(--olive);
+  background: color-mix(in srgb, var(--olive) 9%, var(--paper));
+}
+.ops-contact-button:focus-visible,
+.ops-customer-name:focus-visible,
+.ops-customer-value:focus-visible {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
+}
+.ops-customer-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--muted-text);
+}
+.ops-customer-pagination > div,
+.ops-person-contact,
+.ops-person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ops-person-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 16px 0;
+}
+.gyvft-app .ops-person-heading h2 {
+  font-size: 26px;
+  margin: 0;
+}
+.ops-person-heading p {
+  font-size: 13px;
+  color: var(--muted-text);
+  margin: 4px 0 0;
+}
+.ops-person-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.ops-person-tabs button {
+  padding: 10px 0;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.ops-person-tabs button.is-active {
+  border-color: var(--action);
+  font-weight: 600;
+}
+.ops-person-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.ops-person-metrics dt {
+  font-size: 12px;
+  color: var(--muted-text);
+}
+.ops-person-metrics dd {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.ops-person-invite {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 18px;
+}
+.ops-person-invite h3 {
+  margin-bottom: 12px;
+}
+@media (max-width: 760px) {
+  .ops-page-header-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ops-page-header-actions .ops-page-heading p {
+    min-height: 0;
+  }
+  .ops-page-header-actions .ops-page-meta {
+    display: block;
+    padding-top: 0;
+  }
+  .ops-customer-table .ops-customer-secondary,
+  .ops-col-purchases,
+  .ops-col-count {
+    display: none;
+  }
+  .ops-col-name {
+    width: 49%;
+  }
+  .ops-col-points {
+    width: 14%;
+  }
+  .ops-col-contact {
+    width: 37%;
+  }
+  .ops-customer-table th,
+  .ops-customer-table td {
+    padding: 10px 4px;
+  }
+  .ops-contact-button {
+    padding: 7px 6px;
+    min-height: 36px;
+    font-size: 11px;
+  }
+  .ops-customer-contact {
+    gap: 4px;
+  }
+  .ops-customer-name {
+    font-size: 13px;
+  }
+  .ops-customer-email {
+    font-size: 10px;
+  }
+  .ops-person-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ops-person-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gyvft-app .ops-customers {
+    padding: 12px;
+  }
+}
+.ops-point-adjustment {
+  margin-top: 24px;
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.ops-point-form {
+  display: grid;
+  grid-template-columns: 140px 100px minmax(180px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 14px;
+}
+.ops-point-form label {
+  font-size: 12px;
+}
+.gyvft-app .ops-point-form .app-input {
+  margin-top: 5px;
+}
+.ops-point-preview {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--olive) 9%, var(--paper));
+}
+.ops-point-preview > p:first-child {
+  font-size: 17px;
+}
+@media (max-width: 760px) {
+  .ops-point-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ops-point-reason {
+    grid-column: 1/-1;
+  }
+  .ops-person .app-panel {
+    padding: 16px;
+  }
+}

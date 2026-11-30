@@ -67,6 +67,7 @@ import {
 import { ApprovalDecisionError } from "@/lib/customer/approval-decisions";
 import { requestCustomerPayment } from "@/lib/customer/payment-requests";
 import {
+  operationsCustomerGifts,
   operationsCustomerAccounts,
   operationsCustomerPurchases,
 } from "@/lib/customer/operations-customers";
@@ -274,6 +275,20 @@ export async function POST(request: Request) {
       });
       revalidatePath("/account/circles", "layout");
       return reply({ ok: true, message: "Organisation review saved." });
+    }
+    if (raw.op === "customer_gifts") {
+      const input = z
+        .object({
+          op: z.literal("customer_gifts"),
+          accountId: z.string().uuid(),
+          page: z.number().int().min(0).max(10000).default(0),
+        })
+        .strict()
+        .parse(raw);
+      return reply({
+        ok: true,
+        ...(await operationsCustomerGifts(input.accountId, input.page)),
+      });
     }
     if (raw.op === "customer_accounts") {
       const input = z

@@ -122,9 +122,9 @@ export async function operationsRewardView() {
   const settings = await rewardSettings(),
     sql = getSql();
   const [totals] =
-    await sql`SELECT count(*)::int AS orders,count(*) FILTER(WHERE classification='review' AND reviewed_version IS DISTINCT FROM updated_at)::int AS review,count(*) FILTER(WHERE is_historical AND NOT authorised)::int AS historical FROM gyvft_reward_orders`;
+    await sql`SELECT count(*)::int AS orders,count(*) FILTER(WHERE classification='review' AND reviewed_version IS DISTINCT FROM updated_at)::int AS review,count(*) FILTER(WHERE is_historical AND NOT authorised)::int AS historical FROM gyvft_reward_orders WHERE id LIKE 'gid://shopify/Order/%'`;
   const [liability] =
-    await sql`SELECT COALESCE(sum(GREATEST(balance,0)),0)::int AS points,COALESCE(sum(reserved),0)::int AS reserved FROM (SELECT customer_id,sum(earned-spent-expired) AS balance,sum(held) AS reserved FROM gyvft_reward_lots GROUP BY customer_id) balances`;
+    await sql`SELECT COALESCE(sum(GREATEST(balance,0)),0)::int AS points,COALESCE(sum(reserved),0)::int AS reserved FROM (SELECT customer_id,sum(earned-spent-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))) AS balance,sum(held) AS reserved FROM gyvft_reward_lots l GROUP BY customer_id) balances`;
   const [wallets] =
     await sql`SELECT count(*)::int AS wallets,count(*) FILTER(WHERE verified_at IS NOT NULL)::int AS verified FROM gyvft_reward_wallets`;
   const review =

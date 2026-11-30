@@ -120,11 +120,11 @@ describe.skipIf(!uri)("Operations-managed email reports", () => {
           state.failCreate = false;
           throw Error("fixture connection lost after provider created hook");
         }
-        return Response.json({ id: state.hook.id });
+        return Response.json({ id: state.hook!.id });
       }
       if (method === "PATCH") {
         state.hook = { ...state.hook!, ...body };
-        return Response.json({ id: state.hook.id });
+        return Response.json({ id: state.hook!.id });
       }
       if (
         method === "GET" &&

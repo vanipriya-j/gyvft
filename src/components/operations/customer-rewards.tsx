@@ -1,4 +1,5 @@
 "use client";
+import { PointAdjustment } from "./point-adjustment";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, LoaderCircle, Search } from "lucide-react";
 import type {
@@ -33,6 +34,9 @@ const events: Record<string, string> = {
   redeem: "Points used",
   release: "Reservation released",
   review: "Order reviewed",
+  "manual-add": "Points added",
+  "manual-remove": "Points removed",
+  "manual-removal-release": "Removal adjusted after an earning change",
   "pilot-import": "Opening rewards imported",
 };
 const states: Record<string, string> = {
@@ -48,11 +52,15 @@ export function CustomerRewards({
   initialSearch = "",
   revision = 0,
   initialTarget = null,
+  embedded = false,
+  onChanged,
 }: {
   post: Post;
   initialSearch?: string;
   revision?: number;
   initialTarget?: RewardTarget | null;
+  embedded?: boolean;
+  onChanged?: () => void;
 }) {
   const [input, setInput] = useState(initialSearch),
     [query, setQuery] = useState(initialSearch),
@@ -183,40 +191,44 @@ export function CustomerRewards({
       className="app-panel min-w-0"
       aria-labelledby="customer-rewards-title"
     >
-      <h2 id="customer-rewards-title">Customer rewards</h2>
-      <p className="app-muted">
-        Find an account, inspect its recorded balance and follow the full
-        rewards history.
-      </p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setTarget(null);
-          setDetail(null);
-          setQuery(input.trim());
-          setPage(0);
-          setSearchRevision((v) => v + 1);
-        }}
-        className="mt-5 flex flex-col gap-3 sm:flex-row"
-      >
-        <label className="min-w-0 flex-1 text-sm">
-          Search customers
-          <input
-            className="app-input mt-2 w-full"
-            value={input}
-            maxLength={120}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Name or email"
-          />
-        </label>
-        <button
-          className="app-button primary self-start sm:self-end"
-          type="submit"
-        >
-          <Search size={16} aria-hidden="true" />
-          Search customers
-        </button>
-      </form>
+      <h2 id="customer-rewards-title">Rewards</h2>
+      {!embedded && (
+        <>
+          <p className="app-muted">
+            Find an account, inspect its recorded balance and follow the full
+            rewards history.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setTarget(null);
+              setDetail(null);
+              setQuery(input.trim());
+              setPage(0);
+              setSearchRevision((v) => v + 1);
+            }}
+            className="mt-5 flex flex-col gap-3 sm:flex-row"
+          >
+            <label className="min-w-0 flex-1 text-sm">
+              Search customers
+              <input
+                className="app-input mt-2 w-full"
+                value={input}
+                maxLength={120}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Name or email"
+              />
+            </label>
+            <button
+              className="app-button primary self-start sm:self-end"
+              type="submit"
+            >
+              <Search size={16} aria-hidden="true" />
+              Search customers
+            </button>
+          </form>
+        </>
+      )}
       <div
         className="my-4 flex min-h-8 items-center gap-2 text-sm"
         role="status"
@@ -235,7 +247,7 @@ export function CustomerRewards({
             ? "Loading more history…"
             : message}
       </div>
-      {target && (
+      {target && !(embedded && initialTarget) && (
         <button
           type="button"
           className="app-button mb-5"
@@ -336,13 +348,15 @@ export function CustomerRewards({
         )}
         {target && detail && (
           <>
-            <h3
-              ref={heading}
-              tabIndex={-1}
-              className="font-serif text-2xl outline-none"
-            >
-              {detail.customer.name || detail.customer.email}
-            </h3>
+            {!embedded && (
+              <h3
+                ref={heading}
+                tabIndex={-1}
+                className="font-serif text-2xl outline-none"
+              >
+                {detail.customer.name || detail.customer.email}
+              </h3>
+            )}
             <p className="mt-1 break-all text-sm text-muted-text">
               {detail.customer.email}
             </p>
@@ -362,13 +376,13 @@ export function CustomerRewards({
               )}
             <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
-                ["Recorded available", detail.customer.balances.available],
-                ["Pending hold", detail.customer.balances.pending],
+                ["Available", detail.customer.balances.available],
+                ["Pending", detail.customer.balances.pending],
                 ["Reserved", detail.customer.balances.reserved],
-                ["Points used", detail.customer.balances.spent],
-                ["Total earned", detail.customer.balances.earned],
+                ["Used", detail.customer.balances.spent],
+                ["Earned & added", detail.customer.balances.earned],
                 ["Expired", detail.customer.balances.expired],
-                ["Adjustment debt", detail.customer.balances.debt],
+                ["Debt", detail.customer.balances.debt],
               ].map(([label, value]) => (
                 <div
                   className="rounded-lg border border-border p-4"
@@ -398,7 +412,27 @@ export function CustomerRewards({
                 or review.
               </p>
             )}
-            <h3 className="mt-8 font-serif text-xl">Rewards activity</h3>
+            {detail.customer.walletId && (
+              <PointAdjustment
+                customerId={detail.customer.walletId}
+                post={post}
+                onChanged={() => {
+                  const controller = detailAbort.current;
+                  void post({ op: "customer", target }, controller?.signal)
+                    .then((r) => {
+                      if (
+                        controller &&
+                        !controller.signal.aborted &&
+                        controller === detailAbort.current
+                      )
+                        setDetail(r.result as RewardCustomerDetail);
+                    })
+                    .catch((e) => setMessage(e.message));
+                  onChanged?.();
+                }}
+              />
+            )}
+            <h3 className="mt-8 font-serif text-xl">Activity</h3>
             {!detail.activity.entries.length ? (
               <p className="mt-3 app-muted">No rewards activity recorded.</p>
             ) : (

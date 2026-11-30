@@ -4,18 +4,19 @@ The customer directory at `/operations/customers` is a searchable, paged table. 
 
 ## What the table shows
 
-- Customer name/email, active or password-setup-pending status, and the setup email state.
-- **Total purchased · Aarla:** Shopify's live lifetime customer spend and order count. Only visible accounts are queried. Stored customer links and matching wallets are used first; unlinked accounts can be looked up by exact current email. Lookup never creates, binds or updates a customer. Missing, partial or failed results stay **Not confirmed**, with retry; they are not displayed as ₹0. Sample accounts do not contact Shopify.
-- **GYVFT paid:** the separate sum of verified custom-gift payment totals. It is not added to the Aarla total because a fulfilled gift can also have a Shopify order.
-- Recorded available rewards, pending hold and reserved points, plus a recalculation-due flag.
-- Confirmed gift-project count, delivered count and open enquiries/gift projects. Drafts are excluded. Open requests links to the active worklist for that email.
-- View rewards, view gifts, add a requirement and the existing secure setup-email action. Opening the table does not send an email.
+- **Customer:** name/email; click the name for Overview, Rewards and Gifts.
+- **Purchased:** Aarla lifetime spend and order count, checked only for visible customers. Existing links/exact email matches are read without binding or updating customers. Failed/partial lookups stay Not confirmed; sample accounts skip Shopify.
+- **Points:** recorded available points; pending/reserved context is in the tooltip and customer screen.
+- **Gifts / Open:** confirmed gift count and open enquiries/projects. Drafts are excluded.
+- **WhatsApp:** inline Intro and Signup buttons open editable previews. Sending remains a manual WhatsApp handoff.
+
+Column context uses tooltips instead of explanatory table paragraphs. Below 760px the table keeps Customer, Points and both contact buttons; other figures remain in the customer screen. Add customer stays visible on mobile. Separate GYVFT verified payments, setup-email actions, requirements and complete histories live behind the name. Aarla and GYVFT payment totals are never added together because they can overlap.
 
 Search and pagination are server-side, in pages of 25, rather than filtering the old 200-account directory snapshot. Accounts without rewards wallets remain visible. Multiple matching wallets can be inspected separately; an email match is never treated as verified ownership.
 
 ## Customer rewards detail
 
-**View rewards** opens the selected wallet directly when unambiguous, or filters the wallet list when more than one wallet needs inspection. The same customer explorer is available near the top of `/operations/rewards`.
+Click a customer name, then **Rewards**. The selected wallet opens directly when unambiguous, or lists matches when more than one wallet needs inspection. The Gifts tab reads only the selected account’s published projects/enquiries, in pages of 25. The same customer explorer is available near the top of `/operations/rewards`.
 
 Detail shows recorded available, pending, reserved, used, earned, expired and adjustment-debt points; account/wallet identity and verification state; allocation/review counts; rewards activity; and coupon/redemption history. Coupon states distinguish active, used, confirmation-pending and released records. Stored order references link to the matching Aarla Shopify order when available. Occasion coupons are labelled as offers, rather than points spent from the wallet.
 
@@ -29,7 +30,19 @@ Balances represent saved lots. When maturity or expiry recalculation is due, the
 
 New reads use the existing operator-secret API boundaries, strict input validation and no-store responses. Search strings are parameters and literal wildcard characters are escaped. Financial aggregates are computed separately from project counts to avoid joins multiplying totals. Private customer details are not shipped in public page HTML.
 
-No migration, data backfill or production data write is required for this UI. The 50-point joining bonus remains a proposal.
+Browsing requires no migration or point writes. The 50-point joining bonus remains a proposal.
+
+## Explicit manual point adjustments
+
+The Rewards screen offers Add points / Remove points, a whole-number amount and a required reason. Preview change shows the available balance before/after; Apply adjustment commits it. Preview reconciliation runs in a rolled-back transaction. Browsing customer reports remains read-only.
+
+First use asks the owner to enable private adjustment records in this screen. The additive, checksum-pinned `20261130000003_reward_adjustments.sql` adds an audit table and a default-zero removed counter. It requires existing rewards storage, is excluded from generic customer setup and deletes no customer records. No production SQL or real balance changes are run during development.
+
+Apply locks the wallet and validates a ten-minute signed preview bound to the input/current source, balance and reservation snapshot. Stale/tampered previews fail atomically. Exact retries return the original receipt; reused IDs with different input fail. The reason and before/after amounts are saved in adjustment history and rewards activity. Inactive/sample customers are rejected.
+
+Credits are available immediately and expire after 365 days. They reuse redeemable lots through explicit `gyvft://points/<request-id>` administrative sources with zero sale value and excluded classification. These are not Shopify orders/customers, never enter provider requests and are excluded from native order counts. Existing verification, redemption cap and non-stacking rules remain. Adjustments issue no messages or coupons automatically.
+
+Removals consume unreserved available lots, earliest expiry first; pending/reserved/used points are protected. After an underlying earning refund, the effective removal is reduced with a ledger event to avoid invented debt. The original removal remains on its source and applies again if that earning recovers. Genuine debt from spent/held points remains. Manual additions are blocked on debt-bearing wallets until the debt is resolved.
 
 ## Access to prepared accounts
 
@@ -38,3 +51,5 @@ The account email is unique. Public signup with an existing email cannot create 
 ## Validation
 
 Disposable local database tests cover recorded balances, no-write snapshots, complete history pagination, bigint/microsecond cursors, customer isolation, unverified email matches, stale calculation flags, table counts, literal searches, pagination, purchase lookup failures and operator access. Purchase queries are validated against Admin API 2026-10. Browser checks use fictional customers and intercepted provider/report responses; live production account data and Shopify credentials remain owner-side checks.
+
+Manual-adjustment fixture tests additionally cover no-write previews, exact replay, stale/tampered inputs, wallet isolation, reserved-point protection, refund/debt handling, credit expiry and coupon reservations. Browser checks cover 390/1007/1440px layouts, profile navigation and explicit preview/cancel/apply using fictional data.

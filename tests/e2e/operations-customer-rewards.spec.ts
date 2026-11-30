@@ -64,7 +64,7 @@ const code = {
   checkedAt: "2026-11-29T01:00:00Z",
   orderId: "gid://shopify/Order/123",
 };
-for (const width of [390, 1440])
+for (const width of [390, 1007, 1440])
   test(`customer table and complete rewards history at ${width}px`, async ({
     page,
   }) => {
@@ -78,6 +78,23 @@ for (const width of [390, 1440])
       expect(route.request().headers()["x-setup-secret"]).toBe(
         "fictional-operator-secret",
       );
+      if (body.op === "customer_gifts") {
+        expect(body.accountId).toBe(account);
+        return route.fulfill({
+          json: {
+            ok: true,
+            gifts: [
+              {
+                id: "44444444-4444-4444-8444-444444444444",
+                title: "Alice’s welcome gift",
+                stage: 3,
+                kind: "project",
+              },
+            ],
+            hasMore: false,
+          },
+        });
+      }
       if (body.op === "customer_accounts")
         return route.fulfill({
           json: {
@@ -108,6 +125,37 @@ for (const width of [390, 1440])
     await page.route("**/api/operations/rewards", (route) => {
       const body = route.request().postDataJSON();
       actions.push(body.op);
+      if (body.op === "adjustment_status")
+        return route.fulfill({
+          json: { ok: true, result: { installed: true } },
+        });
+      if (body.op === "adjustment_preview")
+        return route.fulfill({
+          json: {
+            ok: true,
+            result: {
+              token: "fictional-preview-token",
+              before: 65,
+              after: 75,
+              change: 10,
+              reserved: 10,
+              expiresAt: new Date(Date.now() + 600000).toISOString(),
+            },
+          },
+        });
+      if (body.op === "adjustment_apply")
+        return route.fulfill({
+          json: {
+            ok: true,
+            result: {
+              message: "Points added. The reason is saved in rewards activity.",
+              before: 65,
+              after: 75,
+              change: 10,
+              replayed: false,
+            },
+          },
+        });
       if (body.op === "customer")
         return route.fulfill({
           json: {
@@ -187,12 +235,41 @@ for (const width of [390, 1440])
       name: "Customer accounts, purchase totals, rewards, gifts and open requests",
     });
     await expect(table).toBeVisible();
-    await expect(table).toContainText("₹1,234.56");
-    await expect(table).toContainText("₹4,000.00");
-    await expect(table).toContainText("65 available");
-    await expect(table.getByRole("button", { name: "2 open" })).toBeEnabled();
+    await expect(
+      page.getByRole("button", { name: "Add customer", exact: true }),
+    ).toBeVisible();
+    if (width > 760) await expect(table).toContainText("₹1,234.56");
+    await expect(table).not.toContainText("₹4,000.00");
+    await expect(
+      table.getByRole("button", { name: "65", exact: true }),
+    ).toBeVisible();
+    await expect(
+      table.getByRole("button", { name: "View rewards", exact: true }),
+    ).toHaveCount(0);
+    const row = table.locator("tbody tr").first();
+    expect((await row.boundingBox())!.height).toBeLessThan(90);
+    for (const name of ["WhatsApp introduction", "WhatsApp signup"]) {
+      const control = table.getByRole("button", { name, exact: true });
+      await expect(control).toBeInViewport();
+      const bounds = (await control.boundingBox())!;
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    }
+    await page.screenshot({ path: `/tmp/gyvft-customers-${width}.png` });
     await table
-      .getByRole("button", { name: "View rewards", exact: true })
+      .getByRole("button", { name: "Alice Example", exact: true })
+      .click();
+    await expect(page.getByText("₹4,000.00", { exact: true })).toBeVisible();
+    await page
+      .getByRole("navigation", { name: "Customer sections" })
+      .getByRole("button", { name: "Gifts", exact: true })
+      .click();
+    await expect(
+      page.getByText("Alice’s welcome gift", { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("navigation", { name: "Customer sections" })
+      .getByRole("button", { name: "Rewards", exact: true })
       .click();
     await expect(
       page.getByRole("heading", { name: "Alice Example", exact: true }),
@@ -209,6 +286,31 @@ for (const width of [390, 1440])
     await expect(
       page.getByText("GYVFTR-RESERVED", { exact: true }),
     ).toBeVisible();
+    expect(actions).not.toContain("adjustment_apply");
+    const adjustment = page.getByRole("region", {
+      name: "Adjust customer points",
+    });
+    await adjustment.getByLabel("Points", { exact: true }).fill("10");
+    await adjustment
+      .getByLabel("Reason", { exact: true })
+      .fill("Owner reviewed the balance");
+    await adjustment.getByRole("button", { name: "Preview change" }).click();
+    await expect(adjustment).toContainText("75");
+    await adjustment
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    expect(actions).not.toContain("adjustment_apply");
+    await adjustment.getByRole("button", { name: "Preview change" }).click();
+    await expect(
+      adjustment.getByRole("button", { name: "Apply adjustment", exact: true }),
+    ).toBeVisible();
+    await adjustment.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `/tmp/gyvft-point-review-${width}.png` });
+    await adjustment
+      .getByRole("button", { name: "Apply adjustment", exact: true })
+      .click();
+    await expect(adjustment.getByRole("status")).toContainText("Points added.");
+    expect(actions.filter((a) => a === "adjustment_apply")).toHaveLength(1);
     expect(actions).not.toContain("send_setup_email");
     expect(actions).not.toContain("sync");
     expect(actions).not.toContain("reconcile");
