@@ -1,0 +1,213 @@
+import { test, expect } from "@playwright/test";
+const customer = {
+  id: "6cb6d4c5-2367-4778-b8a6-4d5abc24863d",
+  name: "Alice",
+  email: "alice@example.test",
+  is_active: true,
+  gifts: 0,
+  open_requests: 0,
+  delivered: 0,
+  verified_paid_paise: 0,
+  setup_pending: true,
+  setup_email_state: "sent",
+  wallets: 0,
+  rewards_available: 0,
+  rewards_pending: 0,
+  rewards_reserved: 0,
+  reward_update_due: false,
+  reward_target: null,
+};
+for (const width of [390, 1440]) {
+  test(`two separate WhatsApp messages can be reviewed and handed off at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 950 });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      (window as unknown as { outreachUrl: string }).outreachUrl = "";
+      window.open = ((url?: string | URL) => {
+        (window as unknown as { outreachUrl: string }).outreachUrl =
+          String(url);
+        return null;
+      }) as typeof window.open;
+    });
+    const actions: string[] = [];
+    await page.route("**/api/operations/requests", (route) => {
+      const d = route.request().postDataJSON();
+      actions.push(d.op);
+      return route.fulfill({
+        json:
+          d.op === "customer_accounts"
+            ? {
+                ok: true,
+                customers: [customer],
+                hasMore: false,
+                rewardsInstalled: true,
+              }
+            : d.op === "customer_purchases"
+              ? {
+                  ok: true,
+                  purchases: {
+                    [customer.id]: {
+                      state: "unavailable",
+                      amountPaise: null,
+                      orders: null,
+                      currency: null,
+                    },
+                  },
+                }
+              : { ok: true, requests: [] },
+      });
+    });
+    await page.goto("/operations/customers");
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-outreach-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    await page
+      .getByRole("button", { name: "WhatsApp introduction", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByRole("textbox", { name: "Message", exact: true }),
+    ).toHaveValue(/20 Aarla customers/);
+    await dialog.getByLabel("WhatsApp number · optional").fill("9876543210");
+    await page.screenshot({ path: `/tmp/gyvft-whatsapp-${width}.png` });
+    await dialog
+      .getByRole("button", { name: "Open WhatsApp", exact: true })
+      .click();
+    let url = new URL(
+      await page.evaluate(
+        () => (window as unknown as { outreachUrl: string }).outreachUrl,
+      ),
+    );
+    expect(url.hostname).toBe("wa.me");
+    expect(url.pathname).toBe("/919876543210");
+    expect(url.searchParams.get("text")).toContain("Hello Alice!");
+    await page
+      .getByRole("button", { name: "WhatsApp signup", exact: true })
+      .click();
+    await expect(
+      dialog.getByRole("textbox", { name: "Message", exact: true }),
+    ).toHaveValue(/alice@example.test/);
+    await expect(
+      dialog.getByRole("textbox", { name: "Message", exact: true }),
+    ).not.toHaveValue(/mode=signup/);
+    await dialog
+      .getByRole("button", { name: "Open WhatsApp", exact: true })
+      .click();
+    url = new URL(
+      await page.evaluate(
+        () => (window as unknown as { outreachUrl: string }).outreachUrl,
+      ),
+    );
+    expect(url.pathname).toBe("/");
+    expect(url.searchParams.get("text")).toContain("seven days");
+    expect(actions).not.toContain("send_setup_email");
+    expect(actions).not.toContain("recover_welcome_emails");
+    expect(actions).not.toContain("email_reports_connect");
+    expect(errors).toEqual([]);
+  });
+  test(`email reporting is connected from Operations without infrastructure steps at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 950 });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    let installed = false,
+      connected = false,
+      attempts = 0;
+    const status = () => ({
+      storageInstalled: installed,
+      onboardingInstalled: true,
+      version: connected ? 1 : 0,
+      connected,
+      credentialAvailable: true,
+      readable: true,
+      checkedAt: null,
+      lastEvent: null,
+      openClickAvailable: true,
+      busy: false,
+    });
+    await page.route("**/api/operations/requests", (route) => {
+      const d = route.request().postDataJSON();
+      if (d.op === "email_reports_status")
+        return route.fulfill({ json: { ok: true, settings: status() } });
+      if (d.op === "email_reports_connect") {
+        if (!attempts) expect(d.approve_storage).toBe(true);
+        installed = true;
+        attempts++;
+        if (attempts === 1)
+          return route.fulfill({
+            status: 403,
+            json: {
+              ok: false,
+              message:
+                "This email key cannot manage delivery reports. Add a Resend key with Full access in this panel; no Vercel change is needed.",
+            },
+          });
+        expect(d.api_key).toBe("re_fictional_management_key");
+        connected = true;
+        return route.fulfill({
+          json: {
+            ok: true,
+            settings: status(),
+            message:
+              "Email delivery reports are connected. No customer email was sent.",
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, requests: [] } });
+    });
+    await page.goto("/operations/settings");
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-outreach-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    const panel = page.getByRole("region", {
+      name: "Email reporting connection",
+    });
+    const connect = panel.getByRole("button", {
+      name: "Connect email reporting",
+      exact: true,
+    });
+    await expect(connect).toBeDisabled();
+    await panel.getByRole("checkbox").check();
+    await connect.click();
+    await expect(panel.getByLabel("Resend key · Full access")).toBeVisible();
+    await panel
+      .getByLabel("Resend key · Full access")
+      .fill("re_fictional_management_key");
+    await connect.click();
+    await expect(panel.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("status")).toContainText(
+      "No customer email was sent",
+    );
+    await expect(panel.getByLabel("Resend key · Full access")).toHaveValue("");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    ).toBe(true);
+    expect(errors).toEqual([]);
+    await page.screenshot({
+      path: `/tmp/gyvft-email-settings-${width}.png`,
+      fullPage: true,
+    });
+  });
+}
+test("old onboarding page links into Operations and contains no infrastructure instructions", async ({
+  page,
+}) => {
+  await page.goto("/setup/onboarding");
+  await expect(
+    page.getByRole("link", { name: "Open email reporting settings" }),
+  ).toHaveAttribute("href", "/operations/settings#email-reports");
+  await expect(
+    page.getByText("Connect email delivery reports", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("RESEND_WEBHOOK_SECRET", { exact: false }),
+  ).toHaveCount(0);
+});

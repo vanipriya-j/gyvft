@@ -180,35 +180,18 @@ export default function OnboardingSetup() {
         </p>
       </form>
       <section className="mt-6 rounded-xl border border-border bg-paper p-5">
-        <h2 className="font-medium">Connect email delivery reports</h2>
-        <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm">
-          <li>
-            In Resend → Webhooks, add{" "}
-            <code className="break-all">
-              https://www.gyvft.com/api/webhooks/resend
-            </code>
-            .
-          </li>
-          <li>
-            Select email.sent, email.delivered, email.delivery_delayed,
-            email.bounced, email.complained, email.failed, email.suppressed,
-            email.opened and email.clicked.
-          </li>
-          <li>
-            Copy that webhook’s signing secret into Vercel as{" "}
-            <code>RESEND_WEBHOOK_SECRET</code> and redeploy. Keep the secret
-            private.
-          </li>
-          <li>
-            In the sending domain’s Resend settings, enable open and click
-            tracking if you want those reports. Opens and clicks can include
-            privacy proxies and automated scans.
-          </li>
-          <li>
-            Use Operations → Analytics & conversions → Invitations & onboarding
-            to see delivery and account progress.
-          </li>
-        </ol>
+        <h2 className="font-medium">Manage email reporting in Operations</h2>
+        <p className="mt-3 text-sm">
+          Connect delivery and bounce reports, check their status and manage the
+          email account from Operations. New GYVFT emails include open and click
+          estimates.
+        </p>
+        <Link
+          href="/operations/settings#email-reports"
+          className="app-button primary mt-4"
+        >
+          Open email reporting settings
+        </Link>
       </section>
     </main>
   );
