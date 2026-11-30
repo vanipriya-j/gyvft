@@ -5,6 +5,7 @@ import {
   minimumSpendPaise,
   celebrationWindow,
   classifyOrder,
+  ALL_REWARD_PRODUCTS,
   type OrderFact,
 } from "@/lib/rewards/policy";
 import {
@@ -149,7 +150,7 @@ describe("D2C rewards policy", () => {
     ).toBeNull();
     expect(() => celebrationWindow("02-30")).toThrow();
   });
-  it("calculates retained selected merchandise after allocated discounts and inclusive GST", () => {
+  it("calculates merchandise across products after discounts and GST, excluding gift cards", () => {
     const raw: RawRewardOrder = {
       id: fact.id,
       createdAt: fact.createdAt,
@@ -209,9 +210,26 @@ describe("D2C rewards policy", () => {
       },
       discountApplications: { pageInfo: { hasNextPage: false }, nodes: [] },
     };
-    expect(rewardOrderFact(raw).eligiblePaise).toBe(90000);
+    expect(rewardOrderFact(raw).eligiblePaise).toBe(140000);
     raw.lineItems.pageInfo.hasNextPage = true;
     expect(rewardOrderFact(raw).complete).toBe(false);
+  });
+  it("creates and confirms all-products coupons while preserving legacy collection scopes", () => {
+    const allIntent = { ...intent, collection_id: ALL_REWARD_PRODUCTS };
+    expect(rewardCouponInput(allIntent).customerGets.items).toEqual({
+      all: true,
+    });
+    const allNode = node();
+    allNode.codeDiscount.customerGets.items = {
+      __typename: "AllDiscountItems",
+      allItems: true,
+    };
+    expect(validRewardCoupon(allNode, allIntent)).toBe(true);
+    expect(validRewardCoupon(node(), allIntent)).toBe(false);
+    expect(validRewardCoupon(allNode, intent)).toBe(false);
+    allNode.codeDiscount.customerGets.items.allItems = false;
+    expect(validRewardCoupon(allNode, allIntent)).toBe(false);
+    expect(validRewardCoupon(node(), intent)).toBe(true);
   });
   it("creates a restricted, non-combinable coupon and omits unsupported subscription inputs", () => {
     const input = rewardCouponInput(intent);

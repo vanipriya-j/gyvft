@@ -43,7 +43,6 @@ const other: PilotCustomer = {
   email: "outside@example.test",
   name: "Outside customer",
 };
-const collection = "gid://shopify/Collection/1";
 const money = (amount: string) => ({
   shopMoney: { amount, currencyCode: "INR" },
 });
@@ -143,7 +142,7 @@ describe.skipIf(!uri)(
       await sql.unsafe(
         "TRUNCATE gyvft_customer_accounts,gyvft_customer_profiles,gyvft_operations_intakes,gyvft_reward_wallets,gyvft_reward_orders,gyvft_reward_lots,gyvft_reward_imports,gyvft_reward_ledger CASCADE",
       );
-      await sql`UPDATE gyvft_reward_settings SET enabled=false,collection_id=${collection},revision=1,lease_until=NULL,sync_until=NULL,last_sync_at=NULL`;
+      await sql`UPDATE gyvft_reward_settings SET enabled=false,collection_id=NULL,revision=1,lease_until=NULL,sync_until=NULL,last_sync_at=NULL`;
       orders = [raw()];
       identityEmail = customer.email;
       fullHistory = true;
@@ -337,7 +336,7 @@ describe.skipIf(!uri)(
         )[0].n,
       ).toBe(1);
     });
-    it("requires collection membership and carries fractional earning across orders", async () => {
+    it("earns across products and carries fractional earning across orders", async () => {
       const a = raw(),
         b = raw("gid://shopify/Order/43"),
         outside = raw("gid://shopify/Order/44");
@@ -345,12 +344,12 @@ describe.skipIf(!uri)(
       a.lineItems.nodes[0].originalTotalSet = money("149.00");
       b.lineItems.nodes[0].originalTotalSet = money("101.00");
       outside.lineItems.nodes[0].product!.inCollection = false;
-      orders = [a, b, outside]; // after each ₹100 discount: ₹49 + ₹1 = one point.
+      orders = [a, b, outside]; // ₹49 + ₹1 + ₹5,000, including products outside old collections.
       const preview = await previewPilotCustomer(customer);
-      expect(preview.points).toBe(1);
+      expect(preview.points).toBe(101);
       await applyPilotCustomer(customer, preview.id, preview.fingerprint);
       expect((await rewardWallet(customer.shopifyCustomerId)).available).toBe(
-        1,
+        101,
       );
     });
     it("fails closed on missing history permissions, identity changes or inactive accounts", async () => {
@@ -390,9 +389,11 @@ describe.skipIf(!uri)(
       ).toBe("global-checkpoint");
       expect((await counts()).orders).toBe(0);
     });
-    it("does not install a missing collection configuration", async () => {
+    it("checks and imports with no collection configuration", async () => {
       await sql`UPDATE gyvft_reward_settings SET collection_id=NULL`;
-      await expect(pilotStatus()).rejects.toThrow("eligible retail collection");
+      expect(await pilotStatus()).toEqual({ enabled: false, scope: "all" });
+      const preview = await previewPilotCustomer(customer);
+      expect(preview.points).toBe(100);
       expect((await counts()).accounts).toBe(0);
     });
     it("rolls back account, order and credit together if the final ledger write fails", async () => {

@@ -20,14 +20,13 @@ export async function GET(request: Request) {
       { headers },
     );
   const settings = await rewardSettings();
-  if (!settings.collection_id)
-    return Response.json(
-      { ok: true, skipped: "Retail collection setup pending" },
-      { headers },
-    );
   try {
     const started = Date.now();
-    const orders = await syncRewardOrders(20000);
+    // Deployment does not start a new historical import while the owner keeps the programme off.
+    // Existing reservations and authorised pending points still reconcile when paused.
+    const orders = settings.enabled
+      ? await syncRewardOrders(20000)
+      : { skipped: "Rewards programme paused" };
     const coupons = await reconcileDueRewards(
       20,
       Math.max(0, 35000 - (Date.now() - started)),

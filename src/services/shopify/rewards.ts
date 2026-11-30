@@ -1,13 +1,17 @@
 import "server-only";
 import { shopifyRequest } from "@/lib/customer/shopify";
-import { paise, type OrderFact } from "@/lib/rewards/policy";
+import {
+  ALL_REWARD_PRODUCTS,
+  paise,
+  type OrderFact,
+} from "@/lib/rewards/policy";
 export const REWARD_ORDER_FIELDS = `fragment GYVFTRewardOrder on Order {
  id createdAt updatedAt test cancelledAt sourceName tags taxesIncluded displayFinancialStatus
  purchasingEntity { __typename } customer { id defaultEmailAddress { emailAddress } }
  transactions(first:20) { kind status processedAt }
  totalOutstandingSet { shopMoney { amount currencyCode } }
  lineItems(first:20) { pageInfo { hasNextPage } nodes {
-  id isGiftCard quantity currentQuantity product { id inCollection(id:$collectionId) } variant { id }
+  id isGiftCard quantity currentQuantity product { id } variant { id }
   originalTotalSet { shopMoney { amount currencyCode } }
   discountAllocations { allocatedAmountSet { shopMoney { amount currencyCode } } }
   taxLines { priceSet { shopMoney { amount currencyCode } } }
@@ -15,7 +19,7 @@ export const REWARD_ORDER_FIELDS = `fragment GYVFTRewardOrder on Order {
  discountApplications(first:30) { pageInfo { hasNextPage } nodes { __typename ... on DiscountCodeApplication { code } } }
 }`;
 export const REWARD_ORDERS =
-  `query GYVFTRewardOrders($query:String!,$after:String,$collectionId:ID!) {
+  `query GYVFTRewardOrders($query:String!,$after:String) {
  orders(first:2,after:$after,query:$query,sortKey:UPDATED_AT) { pageInfo { hasNextPage endCursor } nodes { ...GYVFTRewardOrder } }
 }` + REWARD_ORDER_FIELDS;
 export const REWARD_CONNECTION = `query GYVFTRewardConnection { shop { currencyCode } currentAppInstallation { accessScopes { handle } } }`;
@@ -29,7 +33,7 @@ export const REWARD_COUPON_FIELDS = `fragment GYVFTRewardCoupon on DiscountCodeB
  minimumRequirement { __typename ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount currencyCode } } }
  customerGets { appliesOnOneTimePurchase appliesOnSubscription
  value { __typename ... on DiscountAmount { amount { amount currencyCode } appliesOnEachItem } }
- items { __typename ... on DiscountCollections { collections(first:2) { nodes { id } pageInfo { hasNextPage } } } }
+ items { __typename ... on AllDiscountItems { allItems } ... on DiscountCollections { collections(first:2) { nodes { id } pageInfo { hasNextPage } } } }
  }
 }`;
 export const REWARD_COUPON_LOOKUP =
@@ -68,7 +72,7 @@ export type RawRewardOrder = {
       isGiftCard: boolean;
       quantity: number;
       currentQuantity: number;
-      product: { id: string; inCollection: boolean } | null;
+      product: { id: string; inCollection?: boolean } | null;
       variant: { id: string } | null;
       originalTotalSet: Money;
       discountAllocations: { allocatedAmountSet: Money }[];
@@ -110,7 +114,7 @@ export function rewardOrderFact(raw: RawRewardOrder): OrderFact {
           )
         : 0);
     if (net < 0) complete = false;
-    if (line.product?.inCollection) eligiblePaise += Math.max(0, net);
+    eligiblePaise += Math.max(0, net);
   }
   return {
     id: raw.id,
@@ -184,6 +188,7 @@ export type RewardCoupon = {
     };
     items: {
       __typename: string;
+      allItems?: boolean;
       collections?: {
         nodes: { id: string }[];
         pageInfo: { hasNextPage: boolean };
@@ -222,7 +227,10 @@ export function rewardCouponInput(intent: CouponIntent) {
       },
     },
     customerGets: {
-      items: { collections: { add: [intent.collection_id] } },
+      items:
+        intent.collection_id === ALL_REWARD_PRODUCTS
+          ? { all: true }
+          : { collections: { add: [intent.collection_id] } },
       value: {
         discountAmount: {
           amount: intent.points.toFixed(2),
@@ -239,6 +247,14 @@ export function validRewardCoupon(
   const c = node.codeDiscount,
     min = c.minimumRequirement?.greaterThanOrEqualToSubtotal;
   const collections = c.customerGets.items.collections;
+  const scopeMatches =
+    intent.collection_id === ALL_REWARD_PRODUCTS
+      ? c.customerGets.items.__typename === "AllDiscountItems" &&
+        c.customerGets.items.allItems === true
+      : c.customerGets.items.__typename === "DiscountCollections" &&
+        collections?.nodes.length === 1 &&
+        !collections.pageInfo.hasNextPage &&
+        collections.nodes[0].id === intent.collection_id;
   return (
     c.__typename === "DiscountCodeBasic" &&
     c.tags.includes("gyvft-rewards-v1") &&
@@ -262,10 +278,7 @@ export function validRewardCoupon(
     c.minimumRequirement?.__typename === "DiscountMinimumSubtotal" &&
     min?.currencyCode === "INR" &&
     paise(min.amount) === Number(intent.minimum_paise) &&
-    c.customerGets.items.__typename === "DiscountCollections" &&
-    collections?.nodes.length === 1 &&
-    !collections.pageInfo.hasNextPage &&
-    collections.nodes[0].id === intent.collection_id
+    scopeMatches
   );
 }
 export const rewardsShopify = shopifyRequest;

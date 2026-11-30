@@ -1,6 +1,8 @@
 /** GYVFT is the calculation authority. All money entering this module is integer paise. */
+// Stored in the existing coupon scope column; old collection-scoped coupons keep their terms.
+export const ALL_REWARD_PRODUCTS = "all";
 export const rewardsPolicy = Object.freeze({
-  version: "d2c-2026-11-v1",
+  version: "d2c-2026-11-v2-all-products",
   paisePerPoint: 5000,
   pointValuePaise: 100,
   holdDays: 14,

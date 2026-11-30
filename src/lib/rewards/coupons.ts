@@ -17,7 +17,12 @@ import {
   type RewardCouponNode,
   type CouponIntent,
 } from "@/services/shopify/rewards";
-import { celebrationWindow, dayMs, minimumSpendPaise } from "./policy";
+import {
+  ALL_REWARD_PRODUCTS,
+  celebrationWindow,
+  dayMs,
+  minimumSpendPaise,
+} from "./policy";
 import {
   lockWallet,
   reconcileEarnings,
@@ -43,12 +48,11 @@ async function reserveReward(
       await tx`SELECT * FROM gyvft_reward_settings WHERE id=true FOR SHARE`;
     if (
       !settings?.enabled ||
-      !settings.collection_id ||
       !settings.last_sync_at ||
       Date.now() - new Date(settings.last_sync_at).getTime() > 48 * dayMs
     )
       throw rewardConflict(
-        "Rewards need a recent Shopify sync and an active retail collection. Please contact GYVFT.",
+        "Rewards need an active programme and a recent Shopify sync. Please contact GYVFT.",
       );
     await lockWallet(tx, customer);
     await reconcileEarnings(tx, customer);
@@ -99,7 +103,7 @@ async function reserveReward(
     const [intent] = await tx<
       RewardIntent[]
     >`INSERT INTO gyvft_reward_coupons(id,customer_id,kind,event_year,code,points,minimum_paise,collection_id,expires_at)
-   VALUES(${id}::uuid,${customer},${kind},${eventYear},${`${prefix}-${id.replaceAll("-", "").toUpperCase()}`},${points},${kind === "points" ? minimumSpendPaise(points) : 150000},${settings.collection_id},${expiresAt}) RETURNING *`;
+   VALUES(${id}::uuid,${customer},${kind},${eventYear},${`${prefix}-${id.replaceAll("-", "").toUpperCase()}`},${points},${kind === "points" ? minimumSpendPaise(points) : 150000},${ALL_REWARD_PRODUCTS},${expiresAt}) RETURNING *`;
     if (kind === "points") {
       let remaining = points;
       const lots =

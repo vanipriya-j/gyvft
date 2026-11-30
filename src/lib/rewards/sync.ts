@@ -20,11 +20,7 @@ import {
   rewardSettings,
 } from "./store";
 export async function syncRewardOrders(budgetMs = 35000) {
-  const settings = await rewardSettings();
-  if (!settings.collection_id)
-    throw rewardConflict(
-      "Save the eligible Aarla retail collection before scanning orders.",
-    );
+  await rewardSettings();
   try {
     await ensureRewardConnection();
   } catch (error) {
@@ -63,7 +59,6 @@ export async function syncRewardOrders(budgetMs = 35000) {
       }>(REWARD_ORDERS, {
         query: `updated_at:>='${since}' updated_at:<='${until}'`,
         after: cursor,
-        collectionId: settings.collection_id,
       });
       await withTransaction(async (tx) => {
         await tx`SELECT id FROM gyvft_reward_settings WHERE id=true FOR UPDATE`;
