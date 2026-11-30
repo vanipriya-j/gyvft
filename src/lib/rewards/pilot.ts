@@ -13,7 +13,7 @@ import {
   rewardsShopify,
   type RawRewardOrder,
 } from "@/services/shopify/rewards";
-import { classifyOrder, wholePoints } from "./policy";
+import { ALL_REWARD_PRODUCTS, classifyOrder, wholePoints } from "./policy";
 import {
   fingerprint,
   lockWallet,
@@ -30,7 +30,7 @@ import {
 } from "./pilot-model";
 
 export const PILOT_ORDERS =
-  `query GYVFTPilotRewardOrders($query:String!,$after:String,$collectionId:ID!) {
+  `query GYVFTPilotRewardOrders($query:String!,$after:String) {
   orders(first:10,after:$after,query:$query,sortKey:UPDATED_AT) {
     pageInfo { hasNextPage endCursor } nodes { ...GYVFTRewardOrder }
   }
@@ -47,17 +47,10 @@ export async function pilotStatus() {
       "Required customer intake or rewards tables are missing. Check /setup/operations-intake and /setup/rewards. This page does not run migrations.",
     );
   const settings = await rewardSettings();
-  if (!settings.collection_id)
-    throw rewardConflict(
-      "Choose and save the eligible retail collection in Operations → Rewards first. The programme may remain off during this test.",
-    );
-  return { enabled: settings.enabled, collection: settings.collection_id };
+  return { enabled: settings.enabled, scope: ALL_REWARD_PRODUCTS };
 }
 
-async function fetchCustomerOrders(
-  customer: PilotCustomer,
-  collectionId: string,
-) {
+async function fetchCustomerOrders(customer: PilotCustomer) {
   try {
     await ensureRewardConnection();
   } catch (e) {
@@ -92,7 +85,6 @@ async function fetchCustomerOrders(
     } = await rewardsShopify(PILOT_ORDERS, {
       query: `customer_id:${customer.shopifyCustomerId.split("/").at(-1)}`,
       after,
-      collectionId,
     });
     for (const raw of result.orders.nodes) {
       if (
@@ -130,7 +122,6 @@ async function stageAndPreview(
   const [current] =
     await tx`SELECT * FROM gyvft_reward_settings WHERE id=true FOR UPDATE`;
   if (
-    current.collection_id !== settings.collection_id ||
     current.revision !== settings.revision ||
     current.sync_until ||
     (current.lease_until &&
@@ -199,10 +190,10 @@ async function stageAndPreview(
   const totalBasis = snapshot.rows.reduce((sum, r) => sum + Number(r.basis), 0);
   // Version/identity and live order facts are bound to the review, including excluded orders.
   const hash = fingerprint({
-    version: "customer-pilot-v1",
+    version: "customer-pilot-all-products-v2",
     customer,
     settings: {
-      collection: current.collection_id,
+      scope: ALL_REWARD_PRODUCTS,
       revision: current.revision,
       enabled: current.enabled,
     },
@@ -240,7 +231,7 @@ export async function previewPilotCustomer(
   const customer = pilotCustomerSchema.parse(input);
   await pilotStatus();
   const settings = await rewardSettings();
-  const orders = await fetchCustomerOrders(customer, settings.collection_id!);
+  const orders = await fetchCustomerOrders(customer);
   try {
     await withTransaction(async (tx) => {
       const check = await stageAndPreview(tx, customer, orders, settings);
@@ -268,7 +259,7 @@ export async function applyPilotCustomer(
   const prior = await appliedResult(getSql(), customer, id, expected);
   if (prior) return prior;
   const settings = await rewardSettings();
-  const orders = await fetchCustomerOrders(customer, settings.collection_id!);
+  const orders = await fetchCustomerOrders(customer);
   const passwordHash = await hashCustomerPassword(newOpaqueToken());
   return withTransaction(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${"pilot-apply:" + id},0))`;

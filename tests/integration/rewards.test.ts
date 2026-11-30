@@ -47,7 +47,7 @@ import {
   confirmRewardVerification,
   verifiedRewardCustomer,
 } from "@/lib/rewards/identity";
-import { saveRewardDates } from "@/lib/rewards/service";
+import { saveRewardDates, updateRewardSettings } from "@/lib/rewards/service";
 import { syncRewardOrders, reviewRewardOrder } from "@/lib/rewards/sync";
 import {
   GET as customerGet,
@@ -73,8 +73,7 @@ const capabilities = {
     ].map((handle) => ({ handle })),
   },
 };
-const customer = "gid://shopify/Customer/1",
-  collection = "gid://shopify/Collection/1";
+const customer = "gid://shopify/Customer/1";
 let account: { id: string; email: string },
   other: { id: string; email: string };
 let sequence = 1;
@@ -134,7 +133,7 @@ function fakeCoupon(input: Record<string, unknown>): RewardCouponNode {
       subtotal: { greaterThanOrEqualToSubtotal: string };
     },
     gets = input.customerGets as {
-      items: { collections: { add: string[] } };
+      items: { all?: boolean; collections?: { add: string[] } };
       value: { discountAmount: { amount: string; appliesOnEachItem: boolean } };
     };
   return {
@@ -177,13 +176,15 @@ function fakeCoupon(input: Record<string, unknown>): RewardCouponNode {
           },
           appliesOnEachItem: false,
         },
-        items: {
-          __typename: "DiscountCollections",
-          collections: {
-            nodes: gets.items.collections.add.map((id) => ({ id })),
-            pageInfo: { hasNextPage: false },
-          },
-        },
+        items: gets.items.all
+          ? { __typename: "AllDiscountItems", allItems: true }
+          : {
+              __typename: "DiscountCollections",
+              collections: {
+                nodes: gets.items.collections!.add.map((id) => ({ id })),
+                pageInfo: { hasNextPage: false },
+              },
+            },
       },
     },
   };
@@ -264,7 +265,7 @@ describe.skipIf(!uri)(
       await sql.unsafe(
         "TRUNCATE gyvft_reward_allocations,gyvft_reward_coupons,gyvft_reward_lots,gyvft_reward_orders,gyvft_reward_ledger,gyvft_reward_imports,gyvft_reward_dates,gyvft_reward_verifications,gyvft_reward_wallets",
       );
-      await sql`UPDATE gyvft_reward_settings SET enabled=true,collection_id=${collection},activated_at=now(),last_sync_at=now(),sync_until=NULL,sync_cursor=NULL,lease_until=NULL,sync_since=NULL`;
+      await sql`UPDATE gyvft_reward_settings SET enabled=true,collection_id=NULL,activated_at=now(),last_sync_at=now(),sync_until=NULL,sync_cursor=NULL,lease_until=NULL,sync_since=NULL`;
       await sql`INSERT INTO gyvft_reward_wallets(customer_id,email,account_id,verified_email,verified_at) VALUES(${customer},${account.email},${account.id}::uuid,${account.email},now())`;
     });
     afterAll(async () => {
@@ -277,6 +278,20 @@ describe.skipIf(!uri)(
       const [rls] =
         await sql`SELECT bool_and(relrowsecurity) AS protected FROM pg_class WHERE relnamespace=${schema}::regnamespace AND relname LIKE 'gyvft_reward_%' AND relkind='r'`;
       expect(rls.protected).toBe(true);
+    });
+    it("enables rewards without a collection or a collection lookup", async () => {
+      await sql`UPDATE gyvft_reward_settings SET enabled=false,collection_id=NULL`;
+      state.shop.mockResolvedValue(capabilities);
+      await updateRewardSettings(true);
+      expect(await rewardSettings()).toMatchObject({
+        enabled: true,
+        collection_id: null,
+      });
+      expect(
+        state.shop.mock.calls.every(([q]) =>
+          q.includes("GYVFTRewardConnection"),
+        ),
+      ).toBe(true);
     });
     it("previews historical credit without touching wallet balances; apply is idempotent", async () => {
       await seed(100, true);
@@ -352,6 +367,12 @@ describe.skipIf(!uri)(
       await seed();
       provider();
       const result = await issueReward(customer, "points", 60);
+      const [saved] = await sql`SELECT collection_id FROM gyvft_reward_coupons`;
+      expect(saved.collection_id).toBe("all");
+      const create = state.shop.mock.calls.find(([q]) =>
+        q.includes("mutation GYVFTRewardCouponCreate"),
+      )!;
+      expect(create[1].input.customerGets.items).toEqual({ all: true });
       expect(result.minimumPaise).toBe(24000);
       expect(result.redirectUrl).toContain("https://aarla.in/discount/GYVFTR-");
       expect(await rewardWallet(customer)).toMatchObject({
@@ -366,6 +387,31 @@ describe.skipIf(!uri)(
           q.includes("mutation GYVFTRewardCouponCreate"),
         ),
       ).toHaveLength(1);
+    });
+    it("reuses an existing collection-scoped coupon without changing its terms or issuing another", async () => {
+      await seed();
+      const get = provider();
+      const first = await issueReward(customer, "points", 60);
+      const legacyCollection = "gid://shopify/Collection/1";
+      await sql`UPDATE gyvft_reward_coupons SET collection_id=${legacyCollection}`;
+      get()!.codeDiscount.customerGets.items = {
+        __typename: "DiscountCollections",
+        collections: {
+          nodes: [{ id: legacyCollection }],
+          pageInfo: { hasNextPage: false },
+        },
+      };
+      const retry = await issueReward(customer, "points", 60);
+      expect(retry.code).toBe(first.code);
+      expect(
+        state.shop.mock.calls.filter(([q]) =>
+          q.includes("mutation GYVFTRewardCouponCreate"),
+        ),
+      ).toHaveLength(1);
+      expect(
+        (await sql`SELECT collection_id FROM gyvft_reward_coupons`)[0]
+          .collection_id,
+      ).toBe(legacyCollection);
     });
     it("serializes concurrent redemptions to one reservation", async () => {
       await seed();

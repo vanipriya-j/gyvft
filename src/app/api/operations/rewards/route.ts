@@ -21,7 +21,8 @@ const command = z.discriminatedUnion("op", [
       collection: z
         .string()
         .regex(/^gid:\/\/shopify\/Collection\/\d+$/)
-        .nullable(),
+        .nullable()
+        .optional(),
     })
     .strict(),
   z.object({ op: z.literal("sync") }).strict(),
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
     if (body.op === "status")
       return customerReply({ ok: true, ...(await operationsRewardView()) });
     if (body.op === "settings")
-      result = await updateRewardSettings(body.enabled, body.collection);
+      result = await updateRewardSettings(body.enabled);
     if (body.op === "sync") result = await syncRewardOrders();
     if (body.op === "reconcile") result = await reconcileDueRewards();
     if (body.op === "preview") result = await previewOpening();

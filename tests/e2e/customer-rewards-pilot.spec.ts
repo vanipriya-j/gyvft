@@ -29,7 +29,7 @@ for (const width of [390, 1440])
             ok: true,
             result: {
               enabled: false,
-              collection: "gid://shopify/Collection/1",
+              scope: "all",
             },
           },
         });
@@ -138,3 +138,49 @@ test("real unauthenticated production-build endpoint rejects writes", async ({
   expect(response.status()).toBe(401);
   expect(response.headers()["cache-control"]).toContain("no-store");
 });
+
+for (const width of [390, 1440])
+  test(`Operations rewards needs no collection at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const saved: Record<string, unknown>[] = [];
+    await page.route("**/api/operations/requests", (route) =>
+      route.fulfill({ json: { ok: true, requests: [], snapshot: null } }),
+    );
+    await page.route("**/api/operations/rewards", (route) => {
+      const body = route.request().postDataJSON();
+      if (body.op === "settings") saved.push(body);
+      return route.fulfill({
+        json: {
+          ok: true,
+          installed: true,
+          settings: { enabled: !!body.enabled, collection_id: null },
+          totals: { orders: 0, review: 0, historical: 0 },
+          wallets: { wallets: 0, verified: 0 },
+          liability: { points: 0, reserved: 0 },
+          review: [],
+          uncertain: [],
+          imports: [],
+        },
+      });
+    });
+    await page.goto("/operations/rewards");
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-local-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    await expect(
+      page.getByText(
+        "Rewards apply across Aarla products. No collection setup is needed.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByLabel("Aarla retail collection ID")).toHaveCount(0);
+    await page.getByLabel("Enable new reward coupons").check();
+    await page.getByRole("button", { name: "Save programme settings" }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toEqual({ op: "settings", enabled: true });
+    expect(errors).toEqual([]);
+  });

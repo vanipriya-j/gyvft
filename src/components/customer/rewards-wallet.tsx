@@ -319,9 +319,9 @@ export function RewardsWallet({ email }: { email: string }) {
                     <ArrowUpRight size={16} />
                   </button>
                   <p className="mt-3 text-xs text-muted-text">
-                    One use, valid for 24 hours. Applies to eligible retail
-                    products. Points stay reserved until Shopify confirms use;
-                    unused points return after an expiry check unless the points
+                    One use, valid for 24 hours. Applies across Aarla products.
+                    Points stay reserved until Shopify confirms use; unused
+                    points return after an expiry check unless the points
                     themselves have expired.
                   </p>
                   {!data.enabled && (

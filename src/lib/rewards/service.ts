@@ -18,7 +18,6 @@ import {
   REWARD_CUSTOMER,
   ensureRewardConnection,
   RewardConnectionError,
-  REWARD_COLLECTION,
   rewardsShopify,
 } from "@/services/shopify/rewards";
 import { issueReward, reconcileRewardCoupon } from "./coupons";
@@ -88,15 +87,8 @@ export async function saveRewardDates(
   });
   return { message: "Your own occasion preferences are saved." };
 }
-export async function updateRewardSettings(
-  enabled: boolean,
-  collection: string | null,
-) {
+export async function updateRewardSettings(enabled: boolean) {
   await rewardSettings();
-  if (enabled && !collection)
-    throw rewardConflict(
-      "Choose the retail collection before enabling rewards.",
-    );
   if (enabled) {
     try {
       await ensureRewardConnection();
@@ -108,13 +100,6 @@ export async function updateRewardSettings(
       );
     }
   }
-  if (collection) {
-    const data = await rewardsShopify<{
-      collection: { id: string; title: string } | null;
-    }>(REWARD_COLLECTION, { id: collection });
-    if (!data.collection)
-      throw rewardConflict("This Aarla retail collection was not found.");
-  }
   await withTransaction(async (tx) => {
     const [prior] =
       await tx`SELECT * FROM gyvft_reward_settings WHERE id=true FOR UPDATE`;
@@ -122,8 +107,8 @@ export async function updateRewardSettings(
       throw rewardConflict(
         "Wait for the current Shopify batch before changing settings.",
       );
-    const changed = prior.collection_id !== collection;
-    await tx`UPDATE gyvft_reward_settings SET enabled=${enabled},collection_id=${collection},activated_at=CASE WHEN ${enabled} THEN COALESCE(activated_at,now()) ELSE activated_at END,revision=revision+1,
+    const changed = prior.collection_id !== null;
+    await tx`UPDATE gyvft_reward_settings SET enabled=${enabled},collection_id=NULL,activated_at=CASE WHEN ${enabled} THEN COALESCE(activated_at,now()) ELSE activated_at END,revision=revision+1,
     sync_cursor=CASE WHEN ${changed} THEN NULL ELSE sync_cursor END,sync_since=CASE WHEN ${changed} THEN NULL ELSE sync_since END,sync_until=CASE WHEN ${changed} THEN NULL ELSE sync_until END,last_sync_at=CASE WHEN ${changed} THEN NULL ELSE last_sync_at END WHERE id=true`;
   });
   return {

@@ -45,7 +45,6 @@ export function RewardsDesk({ post }: { post: Post }) {
   const [data, setData] = useState<Desk | null>(null),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
-    [collection, setCollection] = useState(""),
     [enabled, setEnabled] = useState(false),
     [preview, setPreview] = useState<{
       id: string;
@@ -65,7 +64,6 @@ export function RewardsDesk({ post }: { post: Post }) {
   const accept = useCallback((result: Record<string, unknown>) => {
     const value = result as unknown as Desk;
     setData(value);
-    setCollection(value.settings?.collection_id || "");
     setEnabled(value.settings?.enabled || false);
   }, []);
   useEffect(() => {
@@ -239,7 +237,7 @@ export function RewardsDesk({ post }: { post: Post }) {
               {(data.liability?.points || 0).toLocaleString("en-IN")} ·{" "}
               {data.liability?.reserved || 0} points reserved in checkout
             </p>
-            <h2>Programme & retail eligibility</h2>
+            <h2>Programme settings</h2>
             <p>
               2% earning · 14-day hold · 12-month expiry · points cover up to
               25% of merchandise subtotal. No combining benefits or earning on
@@ -251,23 +249,12 @@ export function RewardsDesk({ post }: { post: Post }) {
                 e.preventDefault();
                 void run("settings", {
                   enabled,
-                  collection: collection.trim() || null,
                 });
               }}
             >
-              <label>
-                Aarla retail collection ID
-                <input
-                  className="app-input mt-2 w-full"
-                  placeholder="gid://shopify/Collection/123456789"
-                  value={collection}
-                  onChange={(e) => setCollection(e.target.value)}
-                />
-              </label>
-              <p className="text-xs text-muted-text">
-                Choose an existing collection containing only eligible D2C
-                products. Keep custom quote and wholesale products out of it.
-                Coupons apply to this collection only.
+              <p className="text-sm text-olive-dark">
+                Rewards apply across Aarla products. No collection setup is
+                needed.
               </p>
               <label className="flex min-h-11 items-center gap-3">
                 <input
