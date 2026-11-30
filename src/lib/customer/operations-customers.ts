@@ -1,0 +1,227 @@
+import "server-only";
+import { withTransaction } from "@/lib/database/client";
+import { AppError } from "@/lib/errors/app-error";
+import { intakeAccessFor } from "./operations-intake";
+import { rewardPeopleForAccounts } from "@/lib/rewards/operations-report";
+import { shopifyRequest } from "./shopify";
+import { paise } from "@/lib/rewards/policy";
+import { isDemoAccount } from "./demo-accounts";
+import type {
+  OperationsCustomerPage,
+  PurchaseTotal,
+} from "./operations-customer-model";
+export async function operationsCustomerAccounts(
+  query: string,
+  page: number,
+): Promise<OperationsCustomerPage> {
+  return withTransaction(async (tx) => {
+    await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+    const pattern = "%" + query.trim().replace(/[\\%_]/g, "\\$&") + "%";
+    const rows = await tx`WITH selected AS (
+      SELECT a.id,a.email,a.is_active,a.created_at,COALESCE(p.name,'') AS name FROM gyvft_customer_accounts a
+      LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id WHERE a.email ILIKE ${pattern} OR p.name ILIKE ${pattern}
+      ORDER BY a.created_at DESC,a.id DESC LIMIT 26 OFFSET ${page * 25})
+      SELECT s.*,g.* FROM selected s LEFT JOIN LATERAL (
+        SELECT count(*) FILTER(WHERE kind='project')::int AS gifts,count(*) FILTER(WHERE stage<10)::int AS open_requests,
+        count(*) FILTER(WHERE kind='project' AND stage>=10)::int AS delivered,
+        COALESCE(sum(paid_paise) FILTER(WHERE COALESCE(submission_key,'') NOT LIKE 'gyvft-demo-%'),0) AS verified_paid_paise
+        FROM customer_projects WHERE customer_account_id=s.id AND is_draft=false
+      ) g ON true ORDER BY s.created_at DESC,s.id DESC`;
+    const selected = rows.slice(0, 25),
+      ids = selected.map((r) => String(r.id));
+    const [ready] =
+      await tx`SELECT to_regclass('gyvft_reward_settings') IS NOT NULL AS ready`;
+    const [access, wallets] = await Promise.all([
+      intakeAccessFor(ids, tx),
+      ready.ready ? rewardPeopleForAccounts(tx, ids) : Promise.resolve([]),
+    ]);
+    return {
+      hasMore: rows.length > 25,
+      rewardsInstalled: !!ready.ready,
+      customers: selected.map((row) => {
+        const account = access.find((a) => a.account_id === row.id),
+          matched = wallets.filter((w) => w.accountId === row.id && w.walletId);
+        return {
+          id: String(row.id),
+          email: String(row.email),
+          name: String(row.name),
+          is_active: !!row.is_active,
+          gifts: Number(row.gifts),
+          open_requests: Number(row.open_requests),
+          delivered: Number(row.delivered),
+          verified_paid_paise: Number(row.verified_paid_paise),
+          setup_pending: !!account?.setup_pending,
+          setup_email_state: account?.setup_email_state || null,
+          wallets: matched.length,
+          rewards_available: matched.reduce(
+            (s, w) => s + w.balances.available,
+            0,
+          ),
+          rewards_pending: matched.reduce((s, w) => s + w.balances.pending, 0),
+          rewards_reserved: matched.reduce(
+            (s, w) => s + w.balances.reserved,
+            0,
+          ),
+          reward_update_due: matched.some((w) => w.balances.updateDue),
+          reward_target:
+            matched.length === 1
+              ? matched[0].target
+              : !matched.length
+                ? { kind: "account" as const, id: String(row.id) }
+                : null,
+        };
+      }),
+    };
+  });
+}
+export const CUSTOMER_PURCHASES = `query GYVFTOperationsCustomerPurchases($ids:[ID!]!) {
+  nodes(ids:$ids) { __typename ... on Customer { id amountSpent { amount currencyCode } numberOfOrders } }
+}`;
+export const CUSTOMER_PURCHASES_EMAIL = `query GYVFTOperationsCustomerPurchasesEmail($query:String!,$after:String) {
+  customers(first:100,query:$query,after:$after) { pageInfo { hasNextPage endCursor }
+    nodes { id defaultEmailAddress { emailAddress } amountSpent { amount currencyCode } numberOfOrders } }
+}`;
+type PurchaseNode = {
+  id: string;
+  amountSpent: { amount: string; currencyCode: string };
+  numberOfOrders: string;
+  defaultEmailAddress?: { emailAddress: string } | null;
+  __typename?: string;
+};
+export async function operationsCustomerPurchases(
+  accountIds: string[],
+): Promise<Record<string, PurchaseTotal>> {
+  // Resolve only the requested visible accounts. Loading purchase totals never creates a Shopify customer.
+  const accounts = await withTransaction(async (tx) => {
+    await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+    const rows =
+      await tx`SELECT a.id,a.email,to_jsonb(a)->>'shopify_customer_id' AS shopify_customer_id FROM gyvft_customer_accounts a WHERE a.id=ANY(${accountIds}::uuid[])`;
+    const [ready] =
+      await tx`SELECT to_regclass('gyvft_reward_settings') IS NOT NULL AS ready`;
+    const wallets = ready.ready
+      ? await tx`SELECT customer_id,account_id,email FROM gyvft_reward_wallets WHERE account_id=ANY(${accountIds}::uuid[]) OR (account_id IS NULL AND email=ANY(${rows.map((r) => String(r.email))}::text[]))`
+      : [];
+    return rows.map((row) => ({
+      id: String(row.id),
+      email: String(row.email),
+      ids: [
+        ...new Set([
+          ...(row.shopify_customer_id ? [String(row.shopify_customer_id)] : []),
+          ...wallets
+            .filter(
+              (w) =>
+                w.account_id === row.id ||
+                (!w.account_id && w.email === row.email),
+            )
+            .map((w) => String(w.customer_id)),
+        ]),
+      ],
+    }));
+  });
+  if (accounts.length !== new Set(accountIds).size)
+    throw new AppError("NOT_FOUND", "A customer changed. Refresh the table.");
+  const liveAccounts = accounts.filter((account) => !isDemoAccount(account.id));
+  const ids = [...new Set(liveAccounts.flatMap((a) => a.ids))];
+  if (
+    ids.length > 100 ||
+    ids.some((id) => !/^gid:\/\/shopify\/Customer\/\d+$/.test(id))
+  )
+    throw new AppError(
+      "CONFLICT",
+      "Shopify customer links need review before purchase totals can be shown.",
+    );
+  const nodes = new Map<string, PurchaseNode>();
+  try {
+    if (ids.length) {
+      const result = await shopifyRequest<{ nodes: (PurchaseNode | null)[] }>(
+        CUSTOMER_PURCHASES,
+        { ids },
+      );
+      for (const node of result.nodes) {
+        if (node?.__typename === "Customer" && ids.includes(node.id))
+          nodes.set(node.id, node);
+      }
+    }
+    const unmatched = liveAccounts.filter((a) => !a.ids.length);
+    if (unmatched.length) {
+      const emails = new Set(unmatched.map((a) => a.email));
+      const query = unmatched
+        .map((a) => `email:${JSON.stringify(a.email)}`)
+        .join(" OR ");
+      let after: string | null = null,
+        complete = false;
+      for (let i = 0; i < 3; i++) {
+        const result: {
+          customers: {
+            nodes: PurchaseNode[];
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          };
+        } = await shopifyRequest(CUSTOMER_PURCHASES_EMAIL, { query, after });
+        for (const node of result.customers.nodes) {
+          const email = node.defaultEmailAddress?.emailAddress.toLowerCase();
+          if (email && emails.has(email)) {
+            nodes.set(node.id, node);
+            unmatched
+              .filter((a) => a.email === email)
+              .forEach((a) => {
+                if (!a.ids.includes(node.id)) a.ids.push(node.id);
+              });
+          }
+        }
+        if (!result.customers.pageInfo.hasNextPage) {
+          complete = true;
+          break;
+        }
+        const cursor = result.customers.pageInfo.endCursor;
+        if (!cursor || cursor === after) break;
+        after = cursor;
+      }
+      if (!complete) throw Error("Incomplete customer search");
+    }
+    return Object.fromEntries(
+      accounts.map((account) => {
+        if (isDemoAccount(account.id))
+          return [
+            account.id,
+            {
+              state: "sample" as const,
+              amountPaise: null,
+              orders: null,
+              currency: null,
+            },
+          ];
+        const matched = account.ids.map((id) => nodes.get(id));
+        let value: PurchaseTotal = {
+          state: "unavailable",
+          amountPaise: null,
+          orders: null,
+          currency: null,
+        };
+        if (
+          matched.length > 0 &&
+          matched.every((n): n is PurchaseNode => !!n) &&
+          new Set(matched.map((n) => n.amountSpent.currencyCode)).size <= 1
+        ) {
+          const amount = matched.reduce(
+              (s, n) => s + paise(n.amountSpent.amount),
+              0,
+            ),
+            orders = matched.reduce((s, n) => s + Number(n.numberOfOrders), 0);
+          if (Number.isSafeInteger(amount) && Number.isSafeInteger(orders))
+            value = {
+              state: "confirmed",
+              amountPaise: amount,
+              orders,
+              currency: matched[0]?.amountSpent.currencyCode || "INR",
+            };
+        }
+        return [account.id, value];
+      }),
+    );
+  } catch {
+    throw new AppError(
+      "INTEGRATION_ERROR",
+      "Aarla purchase totals could not be confirmed. Customer and reward records are still available.",
+    );
+  }
+}

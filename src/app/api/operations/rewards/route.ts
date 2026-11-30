@@ -10,10 +10,43 @@ import {
 } from "@/lib/rewards/service";
 import { previewOpening, applyOpening } from "@/lib/rewards/store";
 import { syncRewardOrders, reviewRewardOrder } from "@/lib/rewards/sync";
+import {
+  rewardTargetSchema,
+  ledgerCursorSchema,
+  couponCursorSchema,
+} from "@/lib/rewards/operations-model";
+import {
+  listRewardCustomers,
+  rewardCustomerDetail,
+  rewardCustomerActivity,
+  rewardCustomerCoupons,
+} from "@/lib/rewards/operations-report";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("status") }).strict(),
+  z
+    .object({
+      op: z.literal("customers"),
+      query: z.string().trim().max(120).default(""),
+      page: z.number().int().min(0).max(10000).default(0),
+    })
+    .strict(),
+  z.object({ op: z.literal("customer"), target: rewardTargetSchema }).strict(),
+  z
+    .object({
+      op: z.literal("activity"),
+      customerId: z.string().regex(/^gid:\/\/shopify\/Customer\/\d+$/),
+      before: ledgerCursorSchema.nullable().default(null),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("coupons"),
+      customerId: z.string().regex(/^gid:\/\/shopify\/Customer\/\d+$/),
+      before: couponCursorSchema.nullable().default(null),
+    })
+    .strict(),
   z
     .object({
       op: z.literal("settings"),
@@ -63,6 +96,26 @@ export async function POST(request: Request) {
       );
     const body = command.parse(await customerJson(request, 4096));
     let result: unknown;
+    if (body.op === "customers")
+      return customerReply({
+        ok: true,
+        result: await listRewardCustomers(body.query, body.page),
+      });
+    if (body.op === "customer")
+      return customerReply({
+        ok: true,
+        result: await rewardCustomerDetail(body.target),
+      });
+    if (body.op === "activity")
+      return customerReply({
+        ok: true,
+        result: await rewardCustomerActivity(body.customerId, body.before),
+      });
+    if (body.op === "coupons")
+      return customerReply({
+        ok: true,
+        result: await rewardCustomerCoupons(body.customerId, body.before),
+      });
     if (body.op === "status")
       return customerReply({ ok: true, ...(await operationsRewardView()) });
     if (body.op === "settings")

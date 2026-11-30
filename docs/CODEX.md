@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Operations customer table and rewards visibility — 30 November 2026
+
+See [OPERATIONS-CUSTOMER-REWARDS.md](OPERATIONS-CUSTOMER-REWARDS.md). `/operations/customers` replaces customer cards with paged search, separate Aarla lifetime purchases and GYVFT verified payments, recorded rewards, gift/open-request counts and existing account actions. `/operations/rewards` gains per-customer balances, independently paged ledger and complete coupon/redemption history. A single matching wallet opens directly from Customers; email matches do not bind or verify it. Reports are database-enforced read-only, flag recalculation due and never call reconciliation or change customer points. Purchase totals use read-only Shopify lookups after releasing the DB transaction; unknown totals stay unconfirmed, and sample accounts skip Shopify. No migration, financial allocation, invitation or welcome-email batch is run. Existing email uniqueness and secure setup/reset claim flow are unchanged.
+
 ## Rewards across products — 30 November 2026
 
 The owner explicitly removed the collection restriction: earning and new reward coupons apply across Aarla products. Customer-pilot checks and order scans work with a null collection setting; Operations no longer asks for a collection. New coupon intents use `all` in the existing scope column and Shopify `items: { all: true }`; the validator still checks the original collection on already-issued legacy coupons. No schema migration or automatic programme activation is needed. Scheduled order scans stay paused while the programme is off, so deployment does not start a real-customer history import. Existing reservation reconciliation continues. The 50-point joining bonus is a proposal only, not credited or enabled. The owner chose the manual customer JSON flow for this round; a separate prepared-batch convenience change remains unfinished and is not part of this release.

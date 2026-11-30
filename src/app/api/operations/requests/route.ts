@@ -59,6 +59,10 @@ import {
 } from "@/lib/customer/agent-operations";
 import { ApprovalDecisionError } from "@/lib/customer/approval-decisions";
 import { requestCustomerPayment } from "@/lib/customer/payment-requests";
+import {
+  operationsCustomerAccounts,
+  operationsCustomerPurchases,
+} from "@/lib/customer/operations-customers";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const reply = (body: unknown, status = 200) =>
@@ -233,6 +237,33 @@ export async function POST(request: Request) {
       });
       revalidatePath("/account/circles", "layout");
       return reply({ ok: true, message: "Organisation review saved." });
+    }
+    if (raw.op === "customer_accounts") {
+      const input = z
+        .object({
+          op: z.literal("customer_accounts"),
+          query: z.string().trim().max(120).default(""),
+          page: z.number().int().min(0).max(10000).default(0),
+        })
+        .strict()
+        .parse(raw);
+      return reply({
+        ok: true,
+        ...(await operationsCustomerAccounts(input.query, input.page)),
+      });
+    }
+    if (raw.op === "customer_purchases") {
+      const input = z
+        .object({
+          op: z.literal("customer_purchases"),
+          accountIds: z.array(z.string().uuid()).min(1).max(25),
+        })
+        .strict()
+        .parse(raw);
+      return reply({
+        ok: true,
+        purchases: await operationsCustomerPurchases(input.accountIds),
+      });
     }
     if (raw.op === "directory")
       return reply({ ok: true, ...(await operationsDirectory()) });
