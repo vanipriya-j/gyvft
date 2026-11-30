@@ -122,12 +122,14 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
         "Operations intake tests require the dedicated localhost:55438 fixture.",
       );
     sql = postgres(uri!, {
-      max: 4,
-      connection: { search_path: schema },
+      max: 1,
+      prepare: false,
       onnotice: () => {},
     });
+    await sql.unsafe(`CREATE SCHEMA ${schema}`);
+    await sql.unsafe(`SET search_path TO ${schema}`);
     await sql.unsafe(
-      `CREATE SCHEMA ${schema}; DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; END $$;`,
+      `DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; END $$;`,
     );
     for (const file of [
       "20261112000000_customer_portal.sql",
@@ -413,6 +415,12 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
     ]);
   });
   it("retries failed setup delivery using the same encrypted token and provider action key", async () => {
+    await sql.unsafe(
+      readFileSync(
+        "supabase/migrations/20261130000001_customer_onboarding.sql",
+        "utf8",
+      ),
+    );
     const id = randomUUID();
     state.send.mockRejectedValueOnce(Error("provider fixture failure"));
     expect(await sendOperationsSetupEmail(newAccount, id)).toMatchObject({
@@ -429,7 +437,11 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
     expect(url.searchParams.get("setup")).toBe("1");
     expect(
       new Date(stored.expires_at).getTime() - Date.now(),
-    ).toBeLessThanOrEqual(3600000);
+    ).toBeLessThanOrEqual(7 * 86400000);
+    expect(new Date(stored.expires_at).getTime() - Date.now()).toBeGreaterThan(
+      6 * 86400000,
+    );
+    expect(first.text).toContain("expires on");
     expect(await sendOperationsSetupEmail(newAccount, id)).toMatchObject({
       state: "sent",
     });
@@ -440,6 +452,9 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
     form.set("token", token);
     form.set("password", "NewFixturePassword!2026");
     expect(await resetCustomerPasswordAction(form)).toMatchObject({ ok: true });
+    expect(
+      await sql`SELECT kind FROM gyvft_customer_mail WHERE account_id=${newAccount}::uuid AND kind<>'invitation' ORDER BY kind`,
+    ).toMatchObject([{ kind: "aarla-welcome" }, { kind: "gyvft-welcome" }]);
     expect(
       await verifyCustomerPassword(
         "NewFixturePassword!2026",

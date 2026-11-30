@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { recordOnboardingAction } from "@/lib/customer/onboarding";
 import { customerApi, customerJson, customerReply } from "@/lib/customer/api";
 import { shopAarlaForAccount } from "@/lib/customer/aarla-shop";
 import { aarlaDestination } from "@/lib/customer/aarla-shop-model";
@@ -31,9 +32,11 @@ export async function POST(request: Request) {
   return customerApi(request, true, async (account) => {
     const data = input.parse(await customerJson(request, 3072));
     try {
+      const result = await shopAarlaForAccount(account, data.destination);
+      await recordOnboardingAction(account.id, "aarla-shop");
       return customerReply({
         ok: true,
-        ...(await shopAarlaForAccount(account, data.destination)),
+        ...result,
       });
     } catch (error) {
       if (!(error instanceof ShopifyError)) throw error;

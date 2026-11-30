@@ -13,6 +13,8 @@ export async function sendNotificationEmail(input: {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  tags?: { name: string; value: string }[];
 }) {
   const token = process.env.RESEND_API_KEY?.trim();
   if (!token) throw new NotificationTransportError("EMAIL_NOT_CONFIGURED");
@@ -31,6 +33,8 @@ export async function sendNotificationEmail(input: {
       to: [input.to],
       subject: input.subject,
       text: input.text,
+      ...(input.html ? { html: input.html } : {}),
+      ...(input.tags ? { tags: input.tags } : {}),
     }),
   });
   const data = await response.json().catch(() => ({}));

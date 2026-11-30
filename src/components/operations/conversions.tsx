@@ -6,6 +6,7 @@ import type { ConversionReport } from "@/lib/customer/conversion-report";
 import { reportCsv } from "@/lib/customer/conversion-model";
 import { money } from "@/lib/customer/model";
 import "./conversions.css";
+import { OnboardingTracker } from "./onboarding-tracker";
 
 type Post = (
   body: Record<string, unknown>,
@@ -108,6 +109,7 @@ export function OperationsConversions({
         title="Analytics & conversions"
         description="See what brings people in, what turns into a gift, and what needs a follow-up."
       />
+      <OnboardingTracker post={post} refreshVersion={refreshVersion} />
       <div className="ops-conversion-filters">
         <label className="app-label">
           Request cohort

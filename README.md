@@ -18,6 +18,8 @@ Customer signup/sign-in uses GYVFT-owned database accounts and secure session co
 
 ## Customer portal guides
 
+- [First 20 customers: welcome messages and onboarding tracking](docs/CUSTOMER-LAUNCH-AND-ONBOARDING.md)
+
 - [Operations customer table, purchase totals and rewards history](docs/OPERATIONS-CUSTOMER-REWARDS.md)
 
 - [Owner-run test: selected customers and Shopify order rewards](docs/CUSTOMER-REWARDS-PILOT.md)

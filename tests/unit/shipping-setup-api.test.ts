@@ -136,3 +136,31 @@ it("requires approval and uses only the Operations intake scope", async () => {
     "operations-intake",
   );
 });
+it("keeps onboarding status read-only and requires approval for the isolated onboarding update", async () => {
+  const secret = "local-setup-operator-secret";
+  expect((await command({ action: "onboarding-status", secret })).status).toBe(
+    200,
+  );
+  expect(mocks.list).toHaveBeenCalledWith("fixture-sql", "onboarding");
+  expect(mocks.run).not.toHaveBeenCalled();
+  expect((await command({ action: "onboarding-migrate", secret })).status).toBe(
+    400,
+  );
+  expect(mocks.run).not.toHaveBeenCalled();
+  mocks.run.mockResolvedValue(["20261130000001_customer_onboarding.sql"]);
+  expect(
+    (
+      await command({
+        action: "onboarding-migrate",
+        secret,
+        confirm: true,
+        filename: "unrelated.sql",
+      })
+    ).status,
+  ).toBe(200);
+  expect(mocks.run).toHaveBeenCalledExactlyOnceWith(
+    "fixture-sql",
+    undefined,
+    "onboarding",
+  );
+});

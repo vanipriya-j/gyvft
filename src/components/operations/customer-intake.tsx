@@ -90,7 +90,7 @@ export function CustomerSetupEmail({
       </button>
       <p className="app-note mt-2 max-w-lg" role="status">
         {message ||
-          "The customer chooses their own password. The link expires in one hour."}
+          "The customer chooses their own password. The invitation is valid for seven days."}
       </p>
     </div>
   );

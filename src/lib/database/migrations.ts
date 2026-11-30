@@ -1,4 +1,9 @@
 import {
+  onboardingFile,
+  onboardingChecksum,
+  onboardingPrerequisites,
+} from "./onboarding-activation";
+import {
   rewardsFile,
   rewardsChecksum,
   rewardsPrerequisites,
@@ -38,6 +43,7 @@ const migrationDirectory = path.join(process.cwd(), "supabase", "migrations");
 // Transaction-scoped: safe with connection pooling, shared by web and CLI runners.
 const migrationLock = 714093821;
 export type MigrationScope =
+  | "onboarding"
   | "all"
   | "customer"
   | "shipping"
@@ -84,6 +90,7 @@ export async function migrationFiles(scope: MigrationScope = "all") {
     .filter((file) => /^\d+_[a-zA-Z0-9_-]+\.sql$/.test(file))
     .sort();
   if (scope === "all") return files;
+  if (scope === "onboarding") return [onboardingFile];
   if (scope === "rewards") return [rewardsFile];
   for (const required of customerMigrations) {
     if (!files.includes(required))
@@ -104,7 +111,10 @@ export async function listMigrations(
   sql: Sql,
   scope: MigrationScope = "all",
 ): Promise<MigrationStatus[]> {
-  const files = await migrationFiles(scope);
+  const files =
+    scope === "onboarding"
+      ? [...onboardingPrerequisites, ...(await migrationFiles(scope))]
+      : await migrationFiles(scope);
   const [table] = await sql<
     { name: string | null }[]
   >`SELECT to_regclass('public.schema_migrations')::text AS name`;
@@ -143,17 +153,21 @@ export async function runPendingMigrations(
     })),
   );
   const prerequisites =
-    scope === "rewards"
-      ? [...rewardsPrerequisites]
-      : scope === "agent-operations"
-        ? [...agentOperationsPrerequisites]
-        : scope === "shipping"
-          ? (await migrationFiles("customer")).filter((id) => id < shippingFile)
-          : scope === "option-images" || scope === "agent-proposals"
-            ? [...optionImagesPrerequisites]
-            : scope === "operations-intake"
-              ? [...operationsIntakePrerequisites]
-              : [];
+    scope === "onboarding"
+      ? [...onboardingPrerequisites]
+      : scope === "rewards"
+        ? [...rewardsPrerequisites]
+        : scope === "agent-operations"
+          ? [...agentOperationsPrerequisites]
+          : scope === "shipping"
+            ? (await migrationFiles("customer")).filter(
+                (id) => id < shippingFile,
+              )
+            : scope === "option-images" || scope === "agent-proposals"
+              ? [...optionImagesPrerequisites]
+              : scope === "operations-intake"
+                ? [...operationsIntakePrerequisites]
+                : [];
   if (
     scope === "agent-operations" &&
     (createHash("sha256").update(migrations[0].contents).digest("hex") !==
@@ -204,6 +218,14 @@ export async function runPendingMigrations(
     throw new MigrationPreconditionError(
       "Rewards SQL differs from the reviewed version. Review the exact SQL before applying.",
     );
+  if (
+    scope === "onboarding" &&
+    createHash("sha256").update(migrations[0].contents).digest("hex") !==
+      onboardingChecksum
+  )
+    throw new MigrationPreconditionError(
+      "The onboarding SQL differs from the reviewed version. Nothing was applied; review the changed SQL first.",
+    );
   const applied: string[] = [];
   await sql.begin(async (tx) => {
     await tx`SET LOCAL statement_timeout = '45s'`;
@@ -228,7 +250,7 @@ export async function runPendingMigrations(
     const missing = prerequisites.filter((id) => !seen.has(id));
     if (missing.length)
       throw new MigrationPreconditionError(
-        `${scope === "rewards" ? "Rewards" : scope === "shipping" ? "Shipping" : scope === "agent-operations" ? "Agent Operations" : scope === "operations-intake" ? "Operations intake" : "Option images"} was not applied. Earlier updates need separate review: ` +
+        `${scope === "onboarding" ? "Onboarding" : scope === "rewards" ? "Rewards" : scope === "shipping" ? "Shipping" : scope === "agent-operations" ? "Agent Operations" : scope === "operations-intake" ? "Operations intake" : "Option images"} was not applied. Earlier updates need separate review: ` +
           missing.join(", "),
       );
     const pending = migrations.filter((m) => !seen.has(m.id));

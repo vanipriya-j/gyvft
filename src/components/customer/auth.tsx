@@ -223,6 +223,17 @@ export function CustomerAuth({
             {message}
           </p>
         )}
+        {mode === "reset" &&
+          !successful &&
+          message.includes("invalid or has expired") && (
+            <button
+              type="button"
+              className="app-button primary"
+              onClick={() => changeMode("recover")}
+            >
+              Send a new link
+            </button>
+          )}
         {mode === "login" ? (
           <button
             type="button"

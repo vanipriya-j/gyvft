@@ -1,4 +1,5 @@
 import "server-only";
+import { recordOnboardingAction } from "./onboarding";
 import { randomUUID } from "crypto";
 import { getSql } from "@/lib/database/client";
 import { logger } from "@/lib/logging/logger";
@@ -111,6 +112,8 @@ export async function recordCustomerEvent(
     const metadata = sanitizeCustomerEventMetadata(options.metadata);
     await sql`INSERT INTO gyvft_customer_events (event_type, account_id, request_id, metadata)
       VALUES (${type}, ${accountId}::uuid, ${requestId}::uuid, ${sql.json(metadata)})`;
+    if (type === "enquiry.created" && accountId)
+      await recordOnboardingAction(accountId, "gift-enquiry");
   } catch {
     // Observability is secondary: losing an event must never reject a customer action.
     logger.warn("Customer operational event could not be recorded", {

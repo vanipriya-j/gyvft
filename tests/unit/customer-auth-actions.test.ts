@@ -40,6 +40,11 @@ const {
   };
 });
 vi.mock("@/lib/database/client", () => ({ getSql: () => query }));
+vi.mock("@/lib/customer/onboarding", () => ({
+  queueCustomerWelcome: vi.fn(),
+  recordOnboardingLogin: vi.fn(),
+  scheduleWelcomeEmails: vi.fn(),
+}));
 vi.mock("next/headers", () => ({
   cookies: async () => jar,
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.70" }),
@@ -60,6 +65,7 @@ vi.mock("@/lib/logging/logger", () => ({
 }));
 vi.mock("@/lib/customer/observability", () => ({ recordCustomerEvent: event }));
 import { CustomerRateLimitError } from "@/lib/customer/accounts";
+import { queueCustomerWelcome } from "@/lib/customer/onboarding";
 import {
   registerCustomerAction,
   loginCustomerAction,
@@ -91,6 +97,7 @@ beforeEach(() => {
   query.mockReset().mockResolvedValue([]);
   transaction.mockReset().mockResolvedValue([]);
   begin.mockClear();
+  vi.mocked(queueCustomerWelcome).mockClear();
   limit.mockReset().mockResolvedValue(undefined);
   claim.mockReset().mockResolvedValue(undefined);
   createSession.mockReset().mockResolvedValue(undefined);
@@ -114,17 +121,22 @@ describe("database-owned customer authentication actions", () => {
   });
 
   it("registers a normalized identity with a salted hash, then creates an application session", async () => {
-    query.mockResolvedValueOnce([account]);
+    transaction.mockResolvedValueOnce([account]);
     const result = await registerCustomerAction(
       form({ email: " OWNER@Example.com ", password }),
     );
     expect(result).toMatchObject({ ok: true, redirectTo: "/account" });
-    const values = query.mock.calls[0].slice(1);
+    const values = transaction.mock.calls[0].slice(1);
     expect(values[0]).toBe(account.email);
     expect(values).not.toContain(password);
     expect(await verifyCustomerPassword(password, values[1])).toBe(true);
     expect(claim).toHaveBeenCalledWith(account);
     expect(createSession).toHaveBeenCalledExactlyOnceWith(account.id);
+    expect(queueCustomerWelcome).toHaveBeenCalledExactlyOnceWith(
+      transaction,
+      account.id,
+      "signup",
+    );
   });
 
   it("does not overwrite an existing account or issue a session on duplicate registration", async () => {
@@ -132,7 +144,9 @@ describe("database-owned customer authentication actions", () => {
       form({ email: account.email, password }),
     );
     expect(result.ok).toBe(false);
-    expect(statements()[0]).toContain("ON CONFLICT (email) DO NOTHING");
+    expect(statements(transaction)[0]).toContain(
+      "ON CONFLICT (email) DO NOTHING",
+    );
     expect(createSession).not.toHaveBeenCalled();
     expect(claim).not.toHaveBeenCalled();
   });
@@ -206,7 +220,7 @@ describe("database-owned customer authentication actions", () => {
   });
 
   it("identifies the failing signup boundary and SQLSTATE without logging private errors", async () => {
-    query.mockRejectedValueOnce(
+    transaction.mockRejectedValueOnce(
       Object.assign(new Error("private SQL containing email and password"), {
         code: "42703",
       }),
