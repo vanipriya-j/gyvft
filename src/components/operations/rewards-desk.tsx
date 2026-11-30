@@ -9,6 +9,8 @@ import {
 import Link from "next/link";
 import { reportCsv } from "@/lib/customer/conversion-model";
 import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
+import { CustomerRewards } from "./customer-rewards";
+import type { RewardTarget } from "@/lib/rewards/operations-model";
 type Post = (
   payload: Record<string, unknown>,
   signal?: AbortSignal,
@@ -41,11 +43,20 @@ type Desk = {
     points: number;
   }[];
 };
-export function RewardsDesk({ post }: { post: Post }) {
+export function RewardsDesk({
+  post,
+  initialSearch = "",
+  initialTarget = null,
+}: {
+  post: Post;
+  initialSearch?: string;
+  initialTarget?: RewardTarget | null;
+}) {
   const [data, setData] = useState<Desk | null>(null),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [enabled, setEnabled] = useState(false),
+    [customerRevision, setCustomerRevision] = useState(0),
     [preview, setPreview] = useState<{
       id: string;
       order_count: number;
@@ -85,6 +96,7 @@ export function RewardsDesk({ post }: { post: Post }) {
     try {
       const r = await post({ op, ...extra });
       accept(r);
+      setCustomerRevision((v) => v + 1);
       const result = r.result as Record<string, unknown> | undefined;
       if (op === "preview") {
         setPreview(result as typeof preview);
@@ -231,6 +243,12 @@ export function RewardsDesk({ post }: { post: Post }) {
               </section>
             ))}
           </div>
+          <CustomerRewards
+            post={post}
+            initialSearch={initialSearch}
+            revision={customerRevision}
+            initialTarget={initialTarget}
+          />
           <section className="app-panel">
             <p className="mb-5 text-sm text-olive-dark">
               Posted rewards liability: ₹

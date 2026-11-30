@@ -1,0 +1,30 @@
+import type { RewardTarget } from "@/lib/rewards/operations-model";
+export type OperationsCustomerRow = {
+  id: string;
+  email: string;
+  name: string;
+  is_active: boolean;
+  gifts: number;
+  open_requests: number;
+  delivered: number;
+  verified_paid_paise: number;
+  setup_pending: boolean;
+  setup_email_state: string | null;
+  wallets: number;
+  rewards_available: number;
+  rewards_pending: number;
+  rewards_reserved: number;
+  reward_update_due: boolean;
+  reward_target: RewardTarget | null;
+};
+export type OperationsCustomerPage = {
+  customers: OperationsCustomerRow[];
+  hasMore: boolean;
+  rewardsInstalled: boolean;
+};
+export type PurchaseTotal = {
+  state: "confirmed" | "unavailable" | "sample";
+  amountPaise: number | null;
+  orders: number | null;
+  currency: string | null;
+};

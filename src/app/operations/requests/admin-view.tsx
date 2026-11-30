@@ -24,16 +24,15 @@ import { OperationsPageHeader } from "@/components/operations/page-header";
 import { OperationsConversions } from "@/components/operations/conversions";
 import { AgentConnections } from "@/components/operations/agent-connections";
 import { OperationsNotifications } from "@/components/operations/notifications";
-import {
-  OperationsCustomerIntake,
-  CustomerSetupEmail,
-} from "@/components/operations/customer-intake";
+import { OperationsCustomerIntake } from "@/components/operations/customer-intake";
 import {
   OfflineApproval,
   PaymentRequestAction,
 } from "@/components/operations/offline-approval";
 import { RequirementAttachments } from "@/components/customer/requirement-attachments";
 import { RewardsDesk } from "@/components/operations/rewards-desk";
+import { OperationsCustomerTable } from "@/components/operations/customer-table";
+import type { RewardTarget } from "@/lib/rewards/operations-model";
 import { ShippingSettings } from "@/components/operations/shipping-settings";
 import { OperationsShipments } from "@/components/operations/shipments";
 import { deliveryLabel } from "@/lib/customer/notification-model";
@@ -174,7 +173,8 @@ export function B2CAdmin({
   initialArea = "dashboard",
 }: {
   initialId: string;
-  initialArea?: "dashboard" | "worklist" | "analytics" | "rewards";
+  initialArea?:
+    "dashboard" | "worklist" | "analytics" | "rewards" | "customers";
 }) {
   const hydrated = useHydrated();
   const imageOpener = useRef<HTMLElement | null>(null),
@@ -186,6 +186,10 @@ export function B2CAdmin({
     retry = useRef<{ key: string; id: string } | null>(null);
   const [unlocked, setUnlocked] = useState(false),
     [analyticsRevision, setAnalyticsRevision] = useState(0),
+    [rewardSearch, setRewardSearch] = useState(""),
+    [initialRewardTarget, setInitialRewardTarget] =
+      useState<RewardTarget | null>(null),
+    [customerRevision, setCustomerRevision] = useState(0),
     [busy, setBusy] = useState(false),
     [actionLocked, setActionLocked] = useState(false),
     [message, setMessage] = useState(""),
@@ -256,8 +260,15 @@ export function B2CAdmin({
       body: JSON.stringify(payload),
       cache: "no-store",
       signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
-        : AbortSignal.timeout(30000),
+        ? AbortSignal.any([
+            signal,
+            AbortSignal.timeout(
+              payload.op === "customer_purchases" ? 60000 : 30000,
+            ),
+          ])
+        : AbortSignal.timeout(
+            payload.op === "customer_purchases" ? 60000 : 30000,
+          ),
     });
     const data = await response.json();
     if (!response.ok || !data.ok)
@@ -267,6 +278,11 @@ export function B2CAdmin({
       );
     return data;
   }, []);
+  const customerPost = useCallback(
+    (body: Record<string, unknown>, signal?: AbortSignal) =>
+      post(body, secret.current, signal),
+    [post],
+  );
   const rewardsPost = useCallback(
     async (payload: Record<string, unknown>, signal?: AbortSignal) => {
       const response = await fetch("/api/operations/rewards", {
@@ -310,6 +326,7 @@ export function B2CAdmin({
     [],
   );
   async function refreshIntake() {
+    setCustomerRevision((v) => v + 1);
     const data = await post({ op: "directory" });
     setDirectory(data);
     await loadList();
@@ -390,6 +407,10 @@ export function B2CAdmin({
     const controller = new AbortController();
     readAbort.current = controller;
     setArea(next);
+    if (next !== "rewards") {
+      setRewardSearch("");
+      setInitialRewardTarget(null);
+    }
     setDetail(null);
     setMessage("");
     setBusy(true);
@@ -404,7 +425,8 @@ export function B2CAdmin({
         );
         if (sequence === readSequence.current) setSnapshot(data.snapshot);
       } else if (next === "worklist") await loadList(search, controller.signal);
-      else if (["customers", "occasions", "stories"].includes(next)) {
+      else if (next === "customers") setCustomerRevision((v) => v + 1);
+      else if (["occasions", "stories"].includes(next)) {
         const data = await post(
           { op: "directory" },
           secret.current,
@@ -2111,56 +2133,27 @@ export function B2CAdmin({
               />
             )}
             {area === "customers" && (
-              <section className="app-panel" aria-busy={busy}>
-                {busy && !directory ? (
-                  <DirectoryLoading />
-                ) : !directory?.customers.length ? (
-                  <p className="app-muted">
-                    Add a customer here, or invite them to join GYVFT.
-                  </p>
-                ) : null}
-                {directory?.customers.map((c) => (
-                  <article className="app-row" key={c.id}>
-                    <div>
-                      <h3>{c.name || c.email}</h3>
-                      <p className="app-muted">
-                        {c.email} · {c.gifts} gifts · {money(Number(c.paid))}{" "}
-                        verified
-                      </p>
-                      {c.setup_pending && (
-                        <div className="mt-3">
-                          <span className="app-badge">
-                            Password setup pending
-                          </span>
-                          <CustomerSetupEmail
-                            accountId={c.id}
-                            post={intakePost}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <div className="app-actions">
-                      <OperationsCustomerIntake
-                        post={intakePost}
-                        initialCustomer={c}
-                        withRequirement
-                        onSaved={refreshIntake}
-                        onOpenRequest={(id) => open(id, "brief")}
-                      />
-                      <button
-                        className="app-button"
-                        onClick={() => {
-                          setQuery(c.email);
-                          setFilter("all");
-                          void navigate("worklist", c.email);
-                        }}
-                      >
-                        View their gifts
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </section>
+              <OperationsCustomerTable
+                post={customerPost}
+                intakePost={intakePost}
+                revision={customerRevision}
+                onGifts={(email) => {
+                  setQuery(email);
+                  setFilter("all");
+                  void navigate("worklist", email);
+                }}
+                onOpen={(email) => {
+                  setQuery(email);
+                  setFilter("active");
+                  void navigate("worklist", email);
+                }}
+                onRewards={(customer) => {
+                  setRewardSearch(customer.email);
+                  setInitialRewardTarget(customer.reward_target);
+                  void navigate("rewards");
+                }}
+                onRequest={(id) => open(id, "brief")}
+              />
             )}
             {area === "occasions" && (
               <OperationsPageHeader
@@ -2235,7 +2228,12 @@ export function B2CAdmin({
               </section>
             )}
             {area === "rewards" && (
-              <RewardsDesk key={analyticsRevision} post={rewardsPost} />
+              <RewardsDesk
+                key={analyticsRevision}
+                post={rewardsPost}
+                initialSearch={rewardSearch}
+                initialTarget={initialRewardTarget}
+              />
             )}
             {area === "analytics" && (
               <OperationsConversions
