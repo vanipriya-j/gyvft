@@ -78,6 +78,8 @@ export async function POST(request: Request) {
       503,
     );
   if (
+    body.action !== "onboarding-status" &&
+    body.action !== "onboarding-migrate" &&
     body.action !== "rewards-status" &&
     body.action !== "rewards-migrate" &&
     body.action !== "status" &&
@@ -93,6 +95,7 @@ export async function POST(request: Request) {
       400,
     );
   const migrationAction =
+    body.action === "onboarding-migrate" ||
     body.action === "rewards-migrate" ||
     body.action === "migrate" ||
     body.action === "shipping-migrate" ||
@@ -115,19 +118,21 @@ export async function POST(request: Request) {
         ? await runPendingMigrations(
             sql,
             onProgress,
-            body.action === "rewards-migrate"
-              ? "rewards"
-              : body.action === "agent-operations-migrate"
-                ? "agent-operations"
-                : body.action === "shipping-migrate"
-                  ? "shipping"
-                  : body.action === "option-images-migrate"
-                    ? "option-images"
-                    : body.action === "agent-proposals-migrate"
-                      ? "agent-proposals"
-                      : body.action === "operations-intake-migrate"
-                        ? "operations-intake"
-                        : "customer",
+            body.action === "onboarding-migrate"
+              ? "onboarding"
+              : body.action === "rewards-migrate"
+                ? "rewards"
+                : body.action === "agent-operations-migrate"
+                  ? "agent-operations"
+                  : body.action === "shipping-migrate"
+                    ? "shipping"
+                    : body.action === "option-images-migrate"
+                      ? "option-images"
+                      : body.action === "agent-proposals-migrate"
+                        ? "agent-proposals"
+                        : body.action === "operations-intake-migrate"
+                          ? "operations-intake"
+                          : "customer",
           )
         : [];
       if (migrationAction) {
@@ -141,9 +146,13 @@ export async function POST(request: Request) {
       try {
         const migrations = await listMigrations(
           sql,
-          body.action === "rewards-status" || body.action === "rewards-migrate"
-            ? "rewards"
-            : "customer",
+          body.action === "onboarding-status" ||
+            body.action === "onboarding-migrate"
+            ? "onboarding"
+            : body.action === "rewards-status" ||
+                body.action === "rewards-migrate"
+              ? "rewards"
+              : "customer",
         );
         return {
           status: 200,

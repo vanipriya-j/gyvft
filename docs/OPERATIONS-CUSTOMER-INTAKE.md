@@ -9,7 +9,7 @@ The owner requested creating customer accounts from Operations and entering requ
 - Each customer row also has **Add requirement**, with that customer already selected.
 - Existing accounts are selected explicitly. Duplicate email creation is rejected; passwords, names and profile preferences on existing accounts are preserved.
 - Saving creates no customer session and sends no email. New accounts receive a random, hashed initial password that is never returned, logged or emailed.
-- **Send setup email** is a separate explicit action. It sends a one-hour, single-use link through the existing password-reset mechanism. The customer chooses their own password, then signs in normally. Ops never chooses or sees it.
+- **Send setup email** is a separate explicit action. It sends a seven-day, single-use link through the existing password-reset mechanism. The customer chooses their own password, then signs in normally. Ops never chooses or sees it.
 - The Customers list identifies accounts awaiting password setup and lets Ops retry the setup email. Existing self-registered or already-activated accounts use normal sign-in/recovery rather than an Ops password replacement.
 
 The final save opens the existing request workspace without requiring the operator to unlock the desk again. The new request is a submitted enquiry attached to the selected account and can use the existing options, quote and delivery workflow. The customer sees that GYVFT recorded the requirement on their behalf. No Shopify operation accompanies intake.

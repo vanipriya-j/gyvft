@@ -13,6 +13,9 @@ vi.mock("@/lib/customer/aarla-shop", () => ({
 vi.mock("@/lib/customer/observability", () => ({
   recordCustomerEvent: mock.event,
 }));
+vi.mock("@/lib/customer/onboarding", () => ({
+  recordOnboardingAction: vi.fn(),
+}));
 import { POST } from "@/app/api/customer/aarla-shop/route";
 import { resetMemoryGuardsForTests } from "@/lib/security/memory-guards";
 import { ShopifyError } from "@/services/shopify/admin-auth";

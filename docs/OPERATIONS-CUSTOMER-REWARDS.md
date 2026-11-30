@@ -33,7 +33,7 @@ No migration, data backfill or production data write is required for this UI. Th
 
 ## Access to prepared accounts
 
-The account email is unique. Public signup with an existing email cannot create a second account or replace its password. The existing **Send setup email** action invites the customer to choose a password on the same account; the link expires in one hour. Forgot password is another recovery path. Rewards-wallet ownership still requires the existing email verification. This release does not send a welcome-email batch or change that authentication flow.
+The account email is unique. Public signup with an existing email cannot create a second account or replace its password. The existing **Send setup email** action invites the customer to choose a password on the same account; the link is valid for seven days. Forgot password is another recovery path. Rewards-wallet ownership still requires the existing email verification. This release does not send a welcome-email batch or change that authentication flow.
 
 ## Validation
 

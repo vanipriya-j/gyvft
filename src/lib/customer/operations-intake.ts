@@ -1,4 +1,10 @@
 import "server-only";
+import {
+  trackInvitation,
+  invitationAccepted,
+  invitationFailed,
+} from "./onboarding";
+import { escapeHtml } from "@/lib/security/sanitize";
 import { demoProjectContext } from "./demo-feature-context";
 import { sampleRequirementPdf } from "./demo-feature-data";
 import { demoKey } from "./demo-fixtures";
@@ -253,6 +259,7 @@ type SetupMail = {
   recipient: string;
   token_ciphertext: string;
   expires_at: Date | string;
+  created_at: Date | string;
   state: string;
 };
 export async function sendOperationsSetupEmail(
@@ -283,6 +290,12 @@ export async function sendOperationsSetupEmail(
             "This customer already has account access. They can sign in or use Forgot password.",
           );
       }
+      await trackInvitation(tx, {
+        id: prior.id,
+        accountId,
+        recipient: prior.recipient,
+        subject: "Your GYVFT account is ready to set up",
+      });
       return prior;
     }
     const [pending] =
@@ -293,12 +306,18 @@ export async function sendOperationsSetupEmail(
       );
     const token = newOpaqueToken(),
       hash = hashOpaqueToken(token),
-      expires = new Date(Date.now() + 60 * 60 * 1000),
+      expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       encrypted = sealToken(token);
     await tx`INSERT INTO gyvft_customer_password_resets(token_hash,account_id,expires_at) VALUES(${hash},${accountId}::uuid,${expires})`;
     const [row] = await tx<
       SetupMail[]
     >`INSERT INTO gyvft_customer_setup_emails(id,account_id,token_hash,token_ciphertext,recipient,expires_at) VALUES(${requestId}::uuid,${accountId}::uuid,${hash},${encrypted},${account.email},${expires}) RETURNING *`;
+    await trackInvitation(tx, {
+      id: row.id,
+      accountId,
+      recipient: row.recipient,
+      subject: "Your GYVFT account is ready to set up",
+    });
     return row;
   });
   if (mail.state === "sent")
@@ -327,13 +346,47 @@ export async function sendOperationsSetupEmail(
     const url = new URL("/account/login", origin);
     url.searchParams.set("reset", openToken(mail.token_ciphertext));
     url.searchParams.set("setup", "1");
-    await sendNotificationEmail({
+    const expiry = new Date(mail.expires_at).toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+    const modern = {
       id: mail.id,
       to: mail.recipient,
       subject: "Your GYVFT account is ready to set up",
-      text: `The GYVFT team has prepared your account so you can follow your gifting requests. Choose your own password using this secure link. It expires in one hour.\n\n${url.href}\n\nYour password is private to you. If you were not expecting this invitation, you can ignore it.`,
-    });
+      tags: [{ name: "gyvft_mail", value: mail.id }],
+      text: `Welcome to GYVFT by Aarla. Your account is ready for your people, occasions, gifts and Aarla benefits. Choose your own password using this secure link. It can be used once and expires on ${expiry}.\n\n${url.href}\n\nUse the email address this invitation was sent to. Your password is private to you. If you were not expecting this invitation, you can ignore it.`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;background:#fffdf8;color:#24251f"><h1 style="font-family:Georgia,serif;font-weight:normal">Welcome to GYVFT by Aarla.</h1><p>Your account is ready for your people, occasions, gifts and Aarla benefits.</p><p><a style="display:inline-block;background:#b91f2a;color:white;padding:14px 20px;border-radius:6px" href="${escapeHtml(url.href)}">Set up my GYVFT account</a></p><p>This single-use link expires on ${escapeHtml(expiry)}. Choose your own password and use this email address to sign in.</p><p>If you were not expecting this invitation, you can ignore it.</p><p style="font-size:12px"><a href="${escapeHtml(new URL("/privacy", origin).href)}">Privacy</a></p></div>`,
+    };
+    // Preserve the provider request body when retrying a pre-release one-hour invitation.
+    const legacy =
+      new Date(mail.expires_at).getTime() -
+        new Date(mail.created_at).getTime() <=
+      3601000;
+    const providerId = await sendNotificationEmail(
+      legacy
+        ? {
+            id: mail.id,
+            to: mail.recipient,
+            subject: modern.subject,
+            text: `The GYVFT team has prepared your account so you can follow your gifting requests. Choose your own password using this secure link. It expires in one hour.\n\n${url.href}\n\nYour password is private to you. If you were not expecting this invitation, you can ignore it.`,
+          }
+        : modern,
+    );
     await sql`UPDATE gyvft_customer_setup_emails SET state='sent',sent_at=now() WHERE id=${mail.id}::uuid`;
+    // Sending succeeded even if secondary tracking cannot be updated.
+    try {
+      await invitationAccepted(mail.id, providerId);
+    } catch {
+      logger.warn("Invitation tracking pending", {
+        code: "INVITATION_TRACKING_PENDING",
+      });
+    }
     return {
       state: "sent",
       message:
@@ -341,6 +394,11 @@ export async function sendOperationsSetupEmail(
     };
   } catch {
     await sql`UPDATE gyvft_customer_setup_emails SET state='failed' WHERE id=${mail.id}::uuid`;
+    try {
+      await invitationFailed(mail.id);
+    } catch {
+      /* Existing invitation recovery remains authoritative. */
+    }
     logger.warn("Operations customer setup email needs attention", {
       code: "CUSTOMER_SETUP_EMAIL_PENDING",
       requestId: mail.id,

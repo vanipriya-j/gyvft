@@ -35,6 +35,8 @@ import {
 } from "@/lib/customer/notifications";
 import { getSql } from "@/lib/database/client";
 import { conversionReport } from "@/lib/customer/conversion-report";
+import { onboardingReport } from "@/lib/customer/onboarding-report";
+import { deliverWelcomeEmails } from "@/lib/customer/onboarding";
 import {
   saveOptionDraft,
   publishOptionDraft,
@@ -149,6 +151,21 @@ export async function POST(request: Request) {
       return reply({
         ok: true,
         message: `Processed ${result.candidates} due notifications; ${result.accepted} accepted by provider. Check notification status for failures.`,
+      });
+    }
+    if (raw.op === "onboarding_report") {
+      const { op, ...input } = raw;
+      void op;
+      return reply({ ok: true, report: await onboardingReport(input) });
+    }
+    if (raw.op === "recover_welcome_emails") {
+      z.object({ op: z.literal("recover_welcome_emails") })
+        .strict()
+        .parse(raw);
+      const result = await deliverWelcomeEmails();
+      return reply({
+        ok: true,
+        message: `Checked ${result.candidates} due welcome emails; ${result.accepted} accepted by the email provider.`,
       });
     }
     if (raw.op === "conversion_report")

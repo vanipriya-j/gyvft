@@ -1,5 +1,11 @@
 "use server";
 import { randomUUID } from "node:crypto";
+import type { Sql } from "postgres";
+import {
+  queueCustomerWelcome,
+  recordOnboardingLogin,
+  scheduleWelcomeEmails,
+} from "@/lib/customer/onboarding";
 import { scheduleCustomerSync } from "@/lib/customer/shopify";
 import { z } from "zod";
 import { getSql } from "@/lib/database/client";
@@ -100,9 +106,14 @@ export async function registerCustomerAction(
     phase = "password";
     const passwordHash = await hashCustomerPassword(password.data);
     phase = "account";
-    const rows = await getSql()<
-      { id: string; email: string }[]
-    >`INSERT INTO gyvft_customer_accounts (email, password_hash) VALUES (${email.data}, ${passwordHash}) ON CONFLICT (email) DO NOTHING RETURNING id, email`;
+    const rows = await getSql().begin(async (rawTx) => {
+      const tx = rawTx as unknown as Sql;
+      const created = await tx<
+        { id: string; email: string }[]
+      >`INSERT INTO gyvft_customer_accounts (email, password_hash) VALUES (${email.data}, ${passwordHash}) ON CONFLICT (email) DO NOTHING RETURNING id, email`;
+      if (created[0]) await queueCustomerWelcome(tx, created[0].id, "signup");
+      return created;
+    });
     if (!rows[0])
       return {
         ok: false,
@@ -117,6 +128,8 @@ export async function registerCustomerAction(
     await claimCustomerEnquiries(rows[0]);
     phase = "session";
     await createCustomerSession(rows[0].id);
+    await recordOnboardingLogin(rows[0].id);
+    scheduleWelcomeEmails(rows[0].id);
     scheduleCustomerSync(rows[0].id);
     deferCustomerEvent("session.started", {
       accountId: rows[0].id,
@@ -170,6 +183,8 @@ export async function loginCustomerAction(
     await claimCustomerEnquiries(account);
     phase = "session";
     await createCustomerSession(account.id);
+    await recordOnboardingLogin(account.id);
+    scheduleWelcomeEmails(account.id);
     scheduleCustomerSync(account.id);
     deferCustomerEvent("session.started", {
       accountId: account.id,
@@ -261,9 +276,16 @@ export async function resetCustomerPasswordAction(
       const id = rows[0].account_id;
       await tx`UPDATE gyvft_customer_accounts SET password_hash = ${passwordHash}, updated_at = now() WHERE id = ${id}::uuid AND is_active = true`;
       await tx`DELETE FROM gyvft_customer_sessions WHERE account_id = ${id}::uuid`;
+      await queueCustomerWelcome(
+        tx as unknown as Sql,
+        id,
+        "invitation",
+        hashOpaqueToken(token),
+      );
       await tx`UPDATE gyvft_customer_password_resets SET used_at = now() WHERE account_id = ${id}::uuid AND used_at IS NULL`;
-      return true;
+      return id;
     });
+    if (updated) scheduleWelcomeEmails(updated);
     return updated
       ? {
           ok: true,

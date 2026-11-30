@@ -1,4 +1,5 @@
 import "server-only";
+import { recordOnboardingAction } from "@/lib/customer/onboarding";
 import type { CustomerAccount } from "@/lib/customer/session";
 import { getSql, withTransaction } from "@/lib/database/client";
 import { isDemoAccount } from "@/lib/customer/demo-accounts";
@@ -104,5 +105,6 @@ export async function confirmRewardVerification(
         "This Aarla wallet is already connected to another account. Contact GYVFT.",
       );
   });
+  await recordOnboardingAction(account.id, "rewards-connected");
   return { message: "Email confirmed. Your Aarla rewards are connected." };
 }
