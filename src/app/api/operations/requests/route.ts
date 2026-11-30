@@ -36,6 +36,11 @@ import {
 import { getSql } from "@/lib/database/client";
 import { conversionReport } from "@/lib/customer/conversion-report";
 import { onboardingReport } from "@/lib/customer/onboarding-report";
+import {
+  emailReportSettingsStatus,
+  connectEmailReports,
+  checkEmailReports,
+} from "@/lib/customer/email-report-settings";
 import { deliverWelcomeEmails } from "@/lib/customer/onboarding";
 import {
   saveOptionDraft,
@@ -152,6 +157,21 @@ export async function POST(request: Request) {
         ok: true,
         message: `Processed ${result.candidates} due notifications; ${result.accepted} accepted by provider. Check notification status for failures.`,
       });
+    }
+    if (raw.op === "email_reports_status" || raw.op === "email_reports_check") {
+      z.object({ op: z.enum(["email_reports_status", "email_reports_check"]) })
+        .strict()
+        .parse(raw);
+      return reply(
+        raw.op === "email_reports_status"
+          ? { ok: true, settings: await emailReportSettingsStatus() }
+          : { ok: true, ...(await checkEmailReports()) },
+      );
+    }
+    if (raw.op === "email_reports_connect") {
+      const { op, ...input } = raw;
+      void op;
+      return reply({ ok: true, ...(await connectEmailReports(input)) });
     }
     if (raw.op === "onboarding_report") {
       const { op, ...input } = raw;

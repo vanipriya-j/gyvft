@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
+import { CustomerWhatsApp } from "./customer-whatsapp";
 import {
   CustomerSetupEmail,
   OperationsCustomerIntake,
@@ -295,6 +296,7 @@ export function OperationsCustomerTable({
                           View gifts
                         </button>
                       </div>
+                      <CustomerWhatsApp customer={c} />
                       <details className="mt-2">
                         <summary className="app-button quiet cursor-pointer">
                           Account actions

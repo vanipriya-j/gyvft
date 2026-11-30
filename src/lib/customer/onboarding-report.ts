@@ -1,3 +1,4 @@
+import { emailReportsConfigured } from "./email-report-settings";
 import "server-only";
 import { z } from "zod";
 import { getSql } from "@/lib/database/client";
@@ -22,7 +23,7 @@ export async function onboardingReport(raw: unknown) {
     if (!(await onboardingReady(tx)))
       return {
         installed: false as const,
-        webhookConfigured: !!process.env.RESEND_WEBHOOK_SECRET?.trim(),
+        webhookConfigured: await emailReportsConfigured(tx),
         rows: [],
         hasMore: false,
         totals: null,
@@ -99,7 +100,7 @@ export async function onboardingReport(raw: unknown) {
       }));
     return {
       installed: true as const,
-      webhookConfigured: !!process.env.RESEND_WEBHOOK_SECRET?.trim(),
+      webhookConfigured: await emailReportsConfigured(tx),
       rows: result,
       hasMore: filtered.length > (input.page + 1) * 25,
       totals,

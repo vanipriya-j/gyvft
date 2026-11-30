@@ -5,6 +5,8 @@ import {
   invitationFailed,
 } from "./onboarding";
 import { escapeHtml } from "@/lib/security/sanitize";
+import { trackedEmailLinks } from "./email-tracking";
+import { onboardingReady } from "./onboarding";
 import { demoProjectContext } from "./demo-feature-context";
 import { sampleRequirementPdf } from "./demo-feature-data";
 import { demoKey } from "./demo-fixtures";
@@ -355,15 +357,24 @@ export async function sendOperationsSetupEmail(
       minute: "2-digit",
       timeZoneName: "short",
     });
+    const tracking = (await onboardingReady(sql))
+      ? trackedEmailLinks(mail.id, url.href, origin)
+      : null;
+    const link = tracking?.click || url.href;
     const modern = {
       id: mail.id,
       to: mail.recipient,
       subject: "Your GYVFT account is ready to set up",
       tags: [{ name: "gyvft_mail", value: mail.id }],
-      text: `Welcome to GYVFT by Aarla. Your account is ready for your people, occasions, gifts and Aarla benefits. Choose your own password using this secure link. It can be used once and expires on ${expiry}.\n\n${url.href}\n\nUse the email address this invitation was sent to. Your password is private to you. If you were not expecting this invitation, you can ignore it.`,
-      html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;background:#fffdf8;color:#24251f"><h1 style="font-family:Georgia,serif;font-weight:normal">Welcome to GYVFT by Aarla.</h1><p>Your account is ready for your people, occasions, gifts and Aarla benefits.</p><p><a style="display:inline-block;background:#b91f2a;color:white;padding:14px 20px;border-radius:6px" href="${escapeHtml(url.href)}">Set up my GYVFT account</a></p><p>This single-use link expires on ${escapeHtml(expiry)}. Choose your own password and use this email address to sign in.</p><p>If you were not expecting this invitation, you can ignore it.</p><p style="font-size:12px"><a href="${escapeHtml(new URL("/privacy", origin).href)}">Privacy</a></p></div>`,
+      text: `Welcome to GYVFT by Aarla. Your account is ready for your people, occasions, gifts and Aarla benefits. Choose your own password using this secure link. It can be used once and expires on ${expiry}.\n\n${link}\n\nUse the email address this invitation was sent to. Your password is private to you. If you were not expecting this invitation, you can ignore it.`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;background:#fffdf8;color:#24251f"><h1 style="font-family:Georgia,serif;font-weight:normal">Welcome to GYVFT by Aarla.</h1><p>Your account is ready for your people, occasions, gifts and Aarla benefits.</p><p><a style="display:inline-block;background:#b91f2a;color:white;padding:14px 20px;border-radius:6px" href="${escapeHtml(link)}">Set up my GYVFT account</a></p><p>This single-use link expires on ${escapeHtml(expiry)}. Choose your own password and use this email address to sign in.</p><p>If you were not expecting this invitation, you can ignore it.</p><p style="font-size:12px"><a href="${escapeHtml(new URL("/privacy", origin).href)}">Privacy</a></p></div>`,
     };
     // Preserve the provider request body when retrying a pre-release one-hour invitation.
+    if (tracking)
+      modern.html = modern.html.replace(
+        "</div>",
+        `<img src="${escapeHtml(tracking.open)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px"/></div>`,
+      );
     const legacy =
       new Date(mail.expires_at).getTime() -
         new Date(mail.created_at).getTime() <=

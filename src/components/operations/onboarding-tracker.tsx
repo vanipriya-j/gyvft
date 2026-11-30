@@ -139,7 +139,7 @@ export function OnboardingTracker({
       ) : data && !data.installed ? (
         <p>
           Welcome emails and tracking need one approved update.{" "}
-          <a className="underline" href="/setup/onboarding">
+          <a className="underline" href="/operations/settings#email-reports">
             Review and activate onboarding
           </a>
           .
@@ -148,19 +148,22 @@ export function OnboardingTracker({
         <>
           {!data.webhookConfigured && (
             <p className="app-soft mb-4">
-              Sending and account progress are available. Delivery, bounce, open
-              and click reports need the Resend webhook connection.{" "}
-              <a className="underline" href="/setup/onboarding">
-                Setup instructions
+              Account progress and open/click estimates are available for new
+              emails. Connect delivery and bounce reports in Operations.{" "}
+              <a
+                className="underline"
+                href="/operations/settings#email-reports"
+              >
+                Manage email reporting
               </a>
             </p>
           )}
           <p className="text-xs text-muted-text">
             Invitation counts below refer to the same cohort and count customers
-            once. Opens and clicks are provider reports: privacy tools and
-            automated scanners can affect them. Setup and sign-in are recorded
-            by GYVFT. Tracking starts after activation; old delivery events are
-            not reconstructed.
+            once. Opens and clicks are estimates: privacy tools and automated
+            scanners can affect them. Setup and sign-in are recorded by GYVFT.
+            Tracking starts after activation; old delivery events are not
+            reconstructed.
           </p>
           <div className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {Object.entries({

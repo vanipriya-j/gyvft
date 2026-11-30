@@ -43,6 +43,7 @@ import {
 } from "@/lib/customer/operations-intake";
 import { POST } from "@/app/api/operations/intake/route";
 import { GET as asset } from "@/app/api/customer-assets/[kind]/[id]/route";
+import { emailTrackingDestination } from "@/lib/customer/email-tracking";
 import { resetCustomerPasswordAction } from "@/app/account/auth-actions";
 import {
   hashCustomerPassword,
@@ -429,12 +430,15 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
     const first = state.send.mock.calls[0][0];
     expect(first.to).toMatch(/@example.test$/);
     const url = new URL(first.text.match(/https:\/\/\S+/)[0]);
-    const token = url.searchParams.get("reset")!;
+    const resolved = url.pathname.startsWith("/api/email-tracking/")
+      ? new URL((await emailTrackingDestination(id))!, "https://www.gyvft.com")
+      : url;
+    const token = resolved.searchParams.get("reset")!;
     const [stored] =
       await sql`SELECT * FROM gyvft_customer_setup_emails WHERE id=${id}::uuid`;
     expect(stored.token_hash).toBe(hashOpaqueToken(token));
     expect(stored.token_ciphertext).not.toContain(token);
-    expect(url.searchParams.get("setup")).toBe("1");
+    expect(resolved.searchParams.get("setup")).toBe("1");
     expect(
       new Date(stored.expires_at).getTime() - Date.now(),
     ).toBeLessThanOrEqual(7 * 86400000);

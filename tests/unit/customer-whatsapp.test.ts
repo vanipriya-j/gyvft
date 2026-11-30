@@ -1,0 +1,43 @@
+import { it, expect } from "vitest";
+import {
+  customerWhatsAppMessage,
+  whatsAppDraftUrl,
+} from "@/lib/customer/whatsapp-messages";
+const customer = {
+  name: "Rema",
+  email: "rema@example.test",
+  setup_pending: true,
+};
+it("puts the twenty-customer mention at the end and uses the prepared account email", () => {
+  const intro = customerWhatsAppMessage("introduction", customer);
+  expect(intro).toMatch(/^Hello Rema!/);
+  expect(intro).toContain("Thank you");
+  expect(intro).toContain("Aarla Rewards");
+  expect(intro).toContain("One place for all your gifting");
+  expect(intro).not.toContain("chosen");
+  expect(intro.indexOf("20 Aarla")).toBeGreaterThan(
+    intro.indexOf("gifting requirements"),
+  );
+  expect(customerWhatsAppMessage("signup", customer)).toContain(customer.email);
+  expect(customerWhatsAppMessage("signup", customer)).not.toContain(
+    "mode=signup",
+  );
+  expect(
+    customerWhatsAppMessage("signup", { ...customer, setup_pending: false }),
+  ).toContain("/account/login");
+});
+it("opens a correctly encoded draft with an Indian or international number, or the contact picker", () => {
+  const text = "Hello Rema! a&b?\n+ 5%";
+  const local = new URL(whatsAppDraftUrl(text, "98765 43210"));
+  expect(local.host).toBe("wa.me");
+  expect(local.pathname).toBe("/919876543210");
+  expect(local.searchParams.get("text")).toBe(text);
+  expect(new URL(whatsAppDraftUrl(text, "+44 7700 900123")).pathname).toBe(
+    "/447700900123",
+  );
+  expect(new URL(whatsAppDraftUrl(text, "")).pathname).toBe("/");
+  expect(() => whatsAppDraftUrl(text, "javascript:alert(1)")).toThrow(
+    "valid mobile",
+  );
+  expect(() => whatsAppDraftUrl(text, "+91")).toThrow("country code");
+});

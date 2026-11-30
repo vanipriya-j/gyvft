@@ -23,6 +23,7 @@ import {
 import { OperationsPageHeader } from "@/components/operations/page-header";
 import { OperationsConversions } from "@/components/operations/conversions";
 import { AgentConnections } from "@/components/operations/agent-connections";
+import { EmailReportsSettings } from "@/components/operations/email-reports-settings";
 import { OperationsNotifications } from "@/components/operations/notifications";
 import { OperationsCustomerIntake } from "@/components/operations/customer-intake";
 import {
@@ -174,7 +175,12 @@ export function B2CAdmin({
 }: {
   initialId: string;
   initialArea?:
-    "dashboard" | "worklist" | "analytics" | "rewards" | "customers";
+    | "dashboard"
+    | "worklist"
+    | "analytics"
+    | "rewards"
+    | "customers"
+    | "settings";
 }) {
   const hydrated = useHydrated();
   const imageOpener = useRef<HTMLElement | null>(null),
@@ -2319,6 +2325,7 @@ export function B2CAdmin({
                 description="Receiving account, Shopify and workspace configuration."
               />
             )}
+            {area === "settings" && <EmailReportsSettings post={post} />}
             {area === "settings" && <OperationsNotifications post={post} />}
             {area === "settings" && <AgentConnections post={post} />}
             {area === "settings" && <ShippingSettings post={post} />}

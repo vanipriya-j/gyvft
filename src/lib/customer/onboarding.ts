@@ -1,4 +1,6 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
+import { trackedEmailLinks } from "./email-tracking";
 import { after } from "next/server";
 import type { Sql } from "postgres";
 import { getSql } from "@/lib/database/client";
@@ -44,8 +46,15 @@ export async function queueCustomerWelcome(
     await tx`INSERT INTO gyvft_customer_onboarding(account_id,source) VALUES(${accountId}::uuid,${source}) ON CONFLICT DO NOTHING RETURNING account_id`;
   if (!inserted.length) return;
   for (const kind of welcomeKinds) {
-    const email = customerWelcomeEmail(kind, origin());
-    await tx`INSERT INTO gyvft_customer_mail(account_id,recipient,kind,subject,body_text,body_html) VALUES(${accountId}::uuid,${a.email},${kind},${email.subject},${email.text},${email.html}) ON CONFLICT DO NOTHING`;
+    const id = randomUUID(),
+      base = origin();
+    const tracking = trackedEmailLinks(
+      id,
+      kind === "aarla-welcome" ? "/account/rewards" : "/account",
+      base,
+    );
+    const email = customerWelcomeEmail(kind, base, tracking);
+    await tx`INSERT INTO gyvft_customer_mail(id,account_id,recipient,kind,subject,body_text,body_html) VALUES(${id}::uuid,${accountId}::uuid,${a.email},${kind},${email.subject},${email.text},${email.html}) ON CONFLICT DO NOTHING`;
   }
 }
 export async function recordOnboardingLogin(accountId: string) {

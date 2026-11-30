@@ -10,7 +10,7 @@ export default function PrivacyPage() {
         "We collect the information you choose to submit through public forms so we can respond to your enquiry and scope the work.",
         "We do not ask public analytics events to carry personal information. Optional third-party tags load only after consent.",
         "Submitted briefs and contact details are used for opportunity review, studio communication, and operational follow-up.",
-        "Account invitations and welcome emails are sent through our email provider. We record delivery, bounce and, where reported, open and link-click events to understand whether onboarding is working. Email opens can be approximate. GYVFT also records account setup, sign-in and initial use to help customers who get stuck. These private reports are available to Operations; email addresses, password links and message contents are not sent to public analytics.",
+        "Account invitations and welcome emails are sent through our email provider. We use provider delivery and bounce reports, together with GYVFT email pixels and links for open and click estimates to understand whether onboarding is working. Email opens can be approximate. GYVFT also records account setup, sign-in and initial use to help customers who get stuck. These private reports are available to Operations; email addresses, password links and message contents are not sent to public analytics.",
       ]}
     />
   );
