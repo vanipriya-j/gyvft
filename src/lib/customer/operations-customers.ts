@@ -225,3 +225,20 @@ export async function operationsCustomerPurchases(
     );
   }
 }
+
+export async function operationsCustomerGifts(accountId: string, page: number) {
+  return withTransaction(async (tx) => {
+    await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+    const rows =
+      await tx`SELECT id,title,stage,kind FROM customer_projects WHERE customer_account_id=${accountId}::uuid AND is_draft=false ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ${page * 25}`;
+    return {
+      gifts: rows.slice(0, 25).map((r) => ({
+        id: String(r.id),
+        title: String(r.title),
+        stage: Number(r.stage),
+        kind: String(r.kind),
+      })),
+      hasMore: rows.length > 25,
+    };
+  });
+}

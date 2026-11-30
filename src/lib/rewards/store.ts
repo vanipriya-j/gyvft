@@ -1,4 +1,5 @@
 import "server-only";
+import { isManualRewardSource } from "./adjustment-model";
 import { createHash } from "node:crypto";
 import type { Sql } from "postgres";
 import { getSql, withTransaction } from "@/lib/database/client";
@@ -51,7 +52,7 @@ export async function reconcileEarnings(tx: Sql, customer: string) {
 async function reconcileEarningsBatch(tx: Sql, customers: string[]) {
   if (!customers.length) return;
   const rows =
-    await tx`SELECT o.*,l.earned AS old_earned,l.spent,l.held,l.expired,l.customer_id AS lot_customer FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id WHERE o.customer_id=ANY(${customers}::text[]) OR l.customer_id=ANY(${customers}::text[]) ORDER BY o.created_at,o.id`;
+    await tx`SELECT o.*,l.earned AS old_earned,l.spent,l.held,l.expired,COALESCE((to_jsonb(l)->>'removed')::int,0) AS removed,l.available_at AS lot_available_at,l.expires_at AS lot_expires_at,l.customer_id AS lot_customer FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id WHERE o.customer_id=ANY(${customers}::text[]) OR l.customer_id=ANY(${customers}::text[]) ORDER BY o.created_at,o.id`;
   const allowed = new Set(customers),
     carry = new Map<string, number>();
   const lots: {
@@ -72,9 +73,12 @@ async function reconcileEarningsBatch(tx: Sql, customers: string[]) {
   for (const order of rows) {
     const customer = String(order.lot_customer || order.customer_id);
     if (!allowed.has(customer)) continue;
-    const availableAt = new Date(
-      new Date(order.paid_at || order.updated_at).getTime() + 14 * dayMs,
-    );
+    const manual = isManualRewardSource(String(order.id));
+    const availableAt = manual
+      ? new Date(order.lot_available_at)
+      : new Date(
+          new Date(order.paid_at || order.updated_at).getTime() + 14 * dayMs,
+        );
     const basis =
       order.customer_id === customer &&
       order.classification !== "excluded" &&
@@ -90,21 +94,38 @@ async function reconcileEarningsBatch(tx: Sql, customers: string[]) {
                 : 0,
           )
         : 0;
-    const earning = wholePoints(basis, carry.get(customer) || 0);
+    const earning = manual
+      ? {
+          points: Number(order.old_earned),
+          carryPaise: carry.get(customer) || 0,
+        }
+      : wholePoints(basis, carry.get(customer) || 0);
     carry.set(customer, earning.carryPaise);
-    const expiresAt = new Date(
-      Math.max(
-        availableAt.getTime(),
-        order.is_historical
-          ? new Date(order.authorised_at || availableAt).getTime()
-          : 0,
-      ) +
-        365 * dayMs,
-    );
+    const expiresAt = manual
+      ? new Date(order.lot_expires_at)
+      : new Date(
+          Math.max(
+            availableAt.getTime(),
+            order.is_historical
+              ? new Date(order.authorised_at || availableAt).getTime()
+              : 0,
+          ) +
+            365 * dayMs,
+        );
     if (order.old_earned === null && !order.authorised) continue;
+    const removed = Math.min(
+      Number(order.removed || 0),
+      Math.max(
+        0,
+        earning.points - Number(order.spent || 0) - Number(order.held || 0),
+      ),
+    );
     const unspent = Math.max(
       0,
-      earning.points - Number(order.spent || 0) - Number(order.held || 0),
+      earning.points -
+        Number(order.spent || 0) -
+        Number(order.held || 0) -
+        removed,
     );
     const expired =
       expiresAt.getTime() <= Date.now()
@@ -130,6 +151,30 @@ async function reconcileEarningsBatch(tx: Sql, customers: string[]) {
             ? "Eligible D2C merchandise"
             : "Order changed: earning adjusted",
       });
+    // Keep the owner's original removal on its source. Refunds can temporarily
+    // reduce its effective amount; restoring the earning restores that removal.
+    const previousRemoval = Math.min(
+      Number(order.removed || 0),
+      Math.max(
+        0,
+        Number(order.old_earned || 0) -
+          Number(order.spent || 0) -
+          Number(order.held || 0) -
+          Number(order.expired || 0),
+      ),
+    );
+    const removalRelease = previousRemoval - removed;
+    if (removalRelease)
+      journal.push({
+        customer_id: customer,
+        kind: "manual-removal-release",
+        points: removalRelease,
+        reference: String(order.id),
+        detail:
+          removalRelease > 0
+            ? "Unused manual removal released after an earning change"
+            : "Manual removal restored after an earning recovery",
+      });
     const expiryDifference = expired - Number(order.expired || 0);
     if (expiryDifference)
       journal.push({
@@ -153,7 +198,7 @@ async function reconcileEarningsBatch(tx: Sql, customers: string[]) {
 }
 export async function walletTotals(tx: Sql, customer: string) {
   const [row] =
-    await tx`SELECT COALESCE(sum(earned-spent-held-expired),0)::int AS net, COALESCE(sum(held),0)::int AS held, COALESCE(sum(spent),0)::int AS spent FROM gyvft_reward_lots WHERE customer_id=${customer}`;
+    await tx`SELECT COALESCE(sum(earned-spent-held-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))),0)::int AS net, COALESCE(sum(held),0)::int AS held, COALESCE(sum(spent),0)::int AS spent FROM gyvft_reward_lots l WHERE customer_id=${customer}`;
   return {
     available: Math.max(0, Number(row.net)),
     debt: Math.max(0, -Number(row.net)),

@@ -233,13 +233,17 @@ describe.skipIf(!uri)(
       )
         throw Error("Requires dedicated localhost rewards fixture.");
       sql = postgres(uri!, {
-        max: 5,
+        max: 1,
+        prepare: false,
         connection: { search_path: schema },
         onnotice: () => {},
       });
       await sql.unsafe(`CREATE SCHEMA ${schema}`);
       // Explicitly select the fixture schema; embedded wire servers may ignore startup settings.
       await sql.unsafe(`SET search_path TO ${schema}`);
+      await sql.unsafe(
+        "DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF; IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF; END $$",
+      );
       for (const file of [
         "20261112000000_customer_portal.sql",
         "20261114000001_customer_accounts.sql",

@@ -27,9 +27,9 @@ const PEOPLE = `SELECT 'wallet:'||w.customer_id AS key,w.customer_id,a.id AS acc
 const BALANCES = `LEFT JOIN LATERAL (
   SELECT COALESCE(sum(earned),0) AS earned,COALESCE(sum(spent),0) AS spent,
   COALESCE(sum(held),0) AS reserved,COALESCE(sum(expired),0) AS expired,
-  COALESCE(sum(earned-spent-held-expired),0) AS net,max(last_calculated_at) AS last_calculated_at,
+  COALESCE(sum(earned-spent-held-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))),0) AS net,max(last_calculated_at) AS last_calculated_at,
   COALESCE(bool_or((available_at<=now() AND last_calculated_at<available_at) OR (expires_at<=now() AND last_calculated_at<expires_at)),false) AS update_due
-  FROM gyvft_reward_lots WHERE customer_id=s.customer_id
+  FROM gyvft_reward_lots l WHERE customer_id=s.customer_id
   ) b ON true
   LEFT JOIN LATERAL (
   SELECT COALESCE(sum(CASE WHEN COALESCE(paid_at,updated_at)>now()-interval '14 days' THEN basis ELSE 0 END),0) AS pending_paise,
