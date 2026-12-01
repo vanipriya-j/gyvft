@@ -1,14 +1,9 @@
 "use client";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { reportCsv } from "@/lib/customer/conversion-model";
 import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
+import { OrderReview } from "./order-review";
 import { CustomerRewards } from "./customer-rewards";
 import type { RewardTarget } from "@/lib/rewards/operations-model";
 type Post = (
@@ -16,6 +11,7 @@ type Post = (
   signal?: AbortSignal,
 ) => Promise<Record<string, unknown>>;
 type Review = {
+  customer_id: string | null;
   id: string;
   email: string;
   updated_at: string;
@@ -159,25 +155,6 @@ export function RewardsDesk({
     a.download = `gyvft-opening-${preview.id}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }
-  function review(e: FormEvent<HTMLFormElement>, row: Review) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const value = String(form.get("amount"));
-    const amount = Number(value);
-    if (!/^\d+(\.\d{1,2})?$/.test(value) || !Number.isFinite(amount)) {
-      setMessage("Enter the eligible amount as a number, such as 1000.00.");
-      (
-        e.currentTarget.elements.namedItem("amount") as HTMLInputElement
-      )?.focus();
-      return;
-    }
-    void run("review", {
-      id: row.id,
-      version: new Date(row.updated_at).toISOString(),
-      eligiblePaise: Math.round(amount * 100),
-      reason: String(form.get("reason")),
-    });
   }
   return (
     <div className="app-stack">
@@ -412,10 +389,10 @@ export function RewardsDesk({
           <section className="app-panel">
             <h2>Orders needing review</h2>
             <p>
-              Manual sales are not automatically wholesale. Confirm retail
-              status and the retained merchandise value after discounts,
-              excluding GST, shipping and gift cards. Enter ₹0 to exclude an
-              order.
+              Manual sales are not automatically wholesale. Choose Review order
+              to inspect the paid sale, confirm its eligible merchandise and
+              preview an approval or exclusion. Approval allocates only that
+              order; no separate bulk allocation is needed.
             </p>
             {!data.review?.length ? (
               <p className="mt-4 text-sm text-olive-dark">
@@ -424,48 +401,27 @@ export function RewardsDesk({
             ) : (
               <div className="mt-5 divide-y divide-border">
                 {data.review.map((row) => (
-                  <form
-                    key={row.id}
-                    onSubmit={(e) => review(e, row)}
-                    className="grid gap-3 py-5 md:grid-cols-2"
-                  >
-                    <div className="md:col-span-2">
-                      <p className="break-all font-medium">
-                        {row.email || "Identity missing"}
-                      </p>
-                      <p className="text-xs text-muted-text">
-                        Order {row.id.split("/").at(-1)} · {row.reason}
-                      </p>
-                    </div>
-                    <label className="text-sm">
-                      Approved eligible amount (₹)
-                      <input
-                        className="app-input mt-2 w-full"
-                        name="amount"
-                        inputMode="decimal"
-                        required
-                        placeholder="0.00"
+                  <article key={row.id} className="py-4">
+                    <p className="font-medium">
+                      {row.email || "Customer identity needs review"}
+                    </p>
+                    <p className="text-xs text-muted-text mt-1">
+                      Order ID {row.id.split("/").at(-1)} · {row.reason}
+                    </p>
+                    {row.customer_id ? (
+                      <OrderReview
+                        customerId={row.customer_id}
+                        orderId={row.id}
+                        post={post}
+                        onChanged={() => void run("status")}
                       />
-                    </label>
-                    <label className="text-sm">
-                      Reason / evidence reference
-                      <input
-                        className="app-input mt-2 w-full"
-                        name="reason"
-                        minLength={8}
-                        maxLength={500}
-                        required
-                      />
-                    </label>
-                    <div>
-                      <button
-                        className="app-button"
-                        disabled={busy || !row.email}
-                      >
-                        Save review
-                      </button>
-                    </div>
-                  </form>
+                    ) : (
+                      <p className="text-sm mt-2">
+                        Resolve the order’s customer identity before approving
+                        rewards.
+                      </p>
+                    )}
+                  </article>
                 ))}
               </div>
             )}

@@ -18,6 +18,10 @@ Customer signup/sign-in uses GYVFT-owned database accounts and secure session co
 
 ## Customer portal guides
 
+- [Customer-facing help guide](https://www.gyvft.com/help) · [content/maintenance notes](docs/CUSTOMER-HELP.md)
+
+- [Operations: review and allocate a single order’s rewards](docs/ORDER-REWARDS-REVIEW.md)
+
 - [First 20 customers: welcome messages and onboarding tracking](docs/CUSTOMER-LAUNCH-AND-ONBOARDING.md)
 
 - [Operations customer table, purchase totals and rewards history](docs/OPERATIONS-CUSTOMER-REWARDS.md)

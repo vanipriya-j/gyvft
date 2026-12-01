@@ -38,6 +38,7 @@ const events: Record<string, string> = {
   "manual-add": "Points added",
   "manual-remove": "Points removed",
   "manual-removal-release": "Removal adjusted after an earning change",
+  "order-review-apply": "Order rewards reviewed",
   "pilot-import": "Opening rewards imported",
 };
 const states: Record<string, string> = {
@@ -419,6 +420,20 @@ export function CustomerRewards({
                 balances={detail.customer.balances}
                 customerId={detail.customer.walletId}
                 post={post}
+                onChanged={() => {
+                  const controller = detailAbort.current;
+                  void post({ op: "customer", target }, controller?.signal)
+                    .then((r) => {
+                      if (
+                        controller &&
+                        !controller.signal.aborted &&
+                        controller === detailAbort.current
+                      )
+                        setDetail(r.result as RewardCustomerDetail);
+                    })
+                    .catch((e) => setMessage(e.message));
+                  onChanged?.();
+                }}
               />
             )}
             {detail.customer.walletId && (

@@ -1,5 +1,7 @@
 # GYVFT user manual
 
+Customer-facing instructions are now at [gyvft.com/help](https://www.gyvft.com/help). The guide below includes historical rollout and owner details; do not send it as the customer help document.
+
 The current individual gifting and Operations release is documented in [Approved gifting release](APPROVED-GIFTING-RELEASE.md). Use `/account` for customers and `/operations` for the team. That guide covers the complete quote, advance, artwork, official order, balance, delivery, feedback/photo-permission and optional people/occasion flows. Customer passwords and the operator secret are separate.
 
 ## Customers

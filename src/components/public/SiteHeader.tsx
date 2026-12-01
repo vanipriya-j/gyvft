@@ -11,6 +11,7 @@ const nav = [
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#gift-stories", label: "Gift stories" },
   { href: "/#your-people", label: "For teams" },
+  { href: "/help", label: "Help" },
 ];
 
 export function SiteHeader() {
@@ -92,14 +93,23 @@ export function SiteHeader() {
         >
           5% at Aarla
         </Link>
-        <Link
-          className={styles.faqLink}
-          href="/#faqs"
-          onClick={() => setMenuOpen(false)}
-        >
-          <CircleHelp size={17} aria-hidden="true" />
-          FAQs
-        </Link>
+        <div className={styles.quickHelp}>
+          <Link
+            className={styles.faqLink}
+            href="/help"
+            onClick={() => setMenuOpen(false)}
+          >
+            Help
+          </Link>
+          <Link
+            className={styles.faqLink}
+            href="/#faqs"
+            onClick={() => setMenuOpen(false)}
+          >
+            <CircleHelp size={17} aria-hidden="true" />
+            FAQs
+          </Link>
+        </div>
       </div>
       <div
         className={styles.mobileMenu}

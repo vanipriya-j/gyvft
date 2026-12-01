@@ -1,4 +1,10 @@
 import { z } from "zod";
+import { orderReviewInput } from "@/lib/rewards/order-review-model";
+import {
+  orderReviewDetails,
+  previewOrderReview,
+  applyOrderReview,
+} from "@/lib/rewards/order-review";
 import { adjustmentInput } from "@/lib/rewards/adjustment-model";
 import {
   pointAdjustmentStatus,
@@ -33,6 +39,24 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
+  z
+    .object({
+      op: z.literal("order_review_details"),
+      customerId: z.string().regex(/^gid:\/\/shopify\/Customer\/\d+$/),
+      orderId: z.string().regex(/^gid:\/\/shopify\/Order\/\d+$/),
+    })
+    .strict(),
+  z
+    .object({ op: z.literal("order_review_preview"), input: orderReviewInput })
+    .strict(),
+  z
+    .object({
+      op: z.literal("order_review_apply"),
+      input: orderReviewInput,
+      token: z.string().min(20).max(2048),
+      confirm: z.literal(true),
+    })
+    .strict(),
   z
     .object({
       op: z.literal("sources"),
@@ -126,6 +150,21 @@ export async function POST(request: Request) {
         401,
       );
     const body = command.parse(await customerJson(request, 4096));
+    if (body.op === "order_review_details")
+      return customerReply({
+        ok: true,
+        result: await orderReviewDetails(body.customerId, body.orderId),
+      });
+    if (body.op === "order_review_preview")
+      return customerReply({
+        ok: true,
+        result: await previewOrderReview(body.input),
+      });
+    if (body.op === "order_review_apply")
+      return customerReply({
+        ok: true,
+        result: await applyOrderReview(body.input, body.token),
+      });
     if (body.op === "sources")
       return customerReply({
         ok: true,

@@ -2,6 +2,7 @@ import Link from "@/components/ui/navigation-link";
 import { BrandLogo } from "@/components/public/BrandLogo";
 
 const links = [
+  { href: "/help", label: "Help guide" },
   { href: "/tell-your-story", label: "Share a gift brief" },
   { href: "/book-a-discovery", label: "Talk to Aarla" },
   { href: "/upload-a-brief", label: "Upload a brief" },

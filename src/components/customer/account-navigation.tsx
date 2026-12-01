@@ -9,6 +9,7 @@ import {
   Users,
   UserRound,
   Sparkles,
+  CircleHelp,
 } from "lucide-react";
 import { BrandLogo } from "@/components/public/BrandLogo";
 import { clearPrivateDetails } from "@/lib/customer/private-details-outbox";
@@ -88,6 +89,13 @@ export function AccountNavigation({ email }: { email: string | null }) {
                   </Link>
                 ))}
               </nav>
+              <Link
+                href="/help"
+                className="inline-flex min-h-11 items-center gap-1.5 text-sm text-olive-dark"
+              >
+                <CircleHelp size={17} aria-hidden="true" />
+                Help
+              </Link>
               <details
                 ref={profile}
                 className="relative"
@@ -166,7 +174,13 @@ export function AccountNavigation({ email }: { email: string | null }) {
               aria-label="Customer navigation"
             >
               <Link href="/account">My GYVFT</Link>
-              <Link href="/account/gifts/new">Start a new story</Link>
+              <Link href="/account/gifts/new" className="hidden sm:inline-flex">
+                Start a new story
+              </Link>
+              <Link href="/help" className="inline-flex items-center gap-1.5">
+                <CircleHelp size={16} aria-hidden="true" />
+                Help
+              </Link>
             </nav>
           )}
         </div>

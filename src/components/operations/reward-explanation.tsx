@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { OrderReview } from "./order-review";
 import type {
   RewardExplanation as Explanation,
   RewardBalances,
@@ -27,11 +28,13 @@ export function RewardExplanation({
   balances,
   customerId,
   post,
+  onChanged,
 }: {
   explanation: Explanation;
   balances: RewardBalances;
   customerId: string | null;
   post: Post;
+  onChanged: () => void;
 }) {
   const [extra, setExtra] = useState<{
     seed: Explanation;
@@ -143,85 +146,103 @@ export function RewardExplanation({
       ) : (
         <div className="ops-point-sources">
           {entries.map((source) => (
-            <details key={source.id} className="ops-point-source">
-              <summary>
-                <span className="ops-source-name">
-                  {source.manual
-                    ? "Manual credit"
-                    : `Order ID ${source.id.split("/").at(-1)}`}
-                  <small>{date(source.createdAt)}</small>
-                </span>
-                <span>
-                  {source.manual ? "—" : money(source.eligiblePaise)}
-                  <small>Eligible spend</small>
-                </span>
-                <span>
-                  {source.earned} pts<small>{source.status}</small>
-                </span>
-                <span className="ops-source-expand" aria-hidden="true">
-                  +
-                </span>
-              </summary>
-              <div className="ops-source-detail">
-                <p className="font-medium">{source.reason}</p>
-                {source.manual ? (
-                  <p className="mt-2">
-                    Added by Operations, independently of purchase earnings.
-                    Available from {date(source.availableAt)}.
+            <div key={source.id}>
+              <details className="ops-point-source">
+                <summary>
+                  <span className="ops-source-name">
+                    {source.manual
+                      ? "Manual credit"
+                      : `Order ID ${source.id.split("/").at(-1)}`}
+                    <small>{date(source.createdAt)}</small>
+                  </span>
+                  <span>
+                    {source.manual
+                      ? "—"
+                      : source.eligiblePaise === null
+                        ? "Awaiting review"
+                        : money(source.eligiblePaise)}
+                    <small>Eligible spend</small>
+                  </span>
+                  <span>
+                    {source.earned} pts<small>{source.status}</small>
+                  </span>
+                  <span className="ops-source-expand" aria-hidden="true">
+                    +
+                  </span>
+                </summary>
+                <div className="ops-source-detail">
+                  <p className="font-medium">{source.reason}</p>
+                  {source.manual ? (
+                    <p className="mt-2">
+                      Added by Operations, independently of purchase earnings.
+                      Available from {date(source.availableAt)}.
+                    </p>
+                  ) : (
+                    <p className="mt-2">
+                      {source.eligiblePaise === null
+                        ? "Eligible spend is awaiting review. This is not the order’s sale total."
+                        : `Eligible spend: ${money(source.eligiblePaise)}.`}
+                    </p>
+                  )}
+                  {!source.manual && source.status === "Credited" && (
+                    <p className="mt-2">
+                      ({money(source.eligiblePaise ?? 0)} eligible +{" "}
+                      {money(source.carryInPaise)} carried forward) ÷{" "}
+                      {money(explanation.paisePerPoint)} = {source.expected}{" "}
+                      whole points; {money(source.carryOutPaise)} carries
+                      forward.
+                    </p>
+                  )}
+                  {source.status === "14-day hold" && (
+                    <p className="mt-2">
+                      Available after {date(source.availableAt)}, provided the
+                      order remains eligible.
+                    </p>
+                  )}
+                  {source.status === "Awaiting approval" && (
+                    <p className="mt-2">
+                      This order has not been approved for allocation. It
+                      contributes no new points yet.
+                    </p>
+                  )}
+                  {source.status === "Recalculation due" && (
+                    <p className="mt-2">
+                      Current eligible calculation: {source.expected} points.
+                      Recorded: {source.earned}. Operations reconciliation needs
+                      review.
+                    </p>
+                  )}
+                  <p className="mt-2 text-muted-text">
+                    {source.used} used · {source.reserved} reserved ·{" "}
+                    {source.expired} expired · {source.removed} removed
                   </p>
-                ) : (
-                  <p className="mt-2">
-                    Eligible spend: {money(source.eligiblePaise)}.
-                  </p>
-                )}
-                {!source.manual && source.status === "Credited" && (
-                  <p className="mt-2">
-                    ({money(source.eligiblePaise)} eligible +{" "}
-                    {money(source.carryInPaise)} carried forward) ÷{" "}
-                    {money(explanation.paisePerPoint)} = {source.expected} whole
-                    points; {money(source.carryOutPaise)} carries forward.
-                  </p>
-                )}
-                {source.status === "14-day hold" && (
-                  <p className="mt-2">
-                    Available after {date(source.availableAt)}, provided the
-                    order remains eligible.
-                  </p>
-                )}
-                {source.status === "Awaiting approval" && (
-                  <p className="mt-2">
-                    This order has not been approved for allocation. It
-                    contributes no new points yet.
-                  </p>
-                )}
-                {source.status === "Recalculation due" && (
-                  <p className="mt-2">
-                    Current eligible calculation: {source.expected} points.
-                    Recorded: {source.earned}. Operations reconciliation needs
-                    review.
-                  </p>
-                )}
-                <p className="mt-2 text-muted-text">
-                  {source.used} used · {source.reserved} reserved ·{" "}
-                  {source.expired} expired · {source.removed} removed
-                </p>
-                {source.expiresAt && (
-                  <p className="mt-1 text-muted-text">
-                    Expiry: {date(source.expiresAt)}
-                  </p>
-                )}
-                {!source.manual && (
-                  <a
-                    className="inline-flex py-2 underline"
-                    href={`https://admin.shopify.com/store/aarla-merch/orders/${source.id.split("/").at(-1)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open Shopify order
-                  </a>
-                )}
-              </div>
-            </details>
+                  {source.expiresAt && (
+                    <p className="mt-1 text-muted-text">
+                      Expiry: {date(source.expiresAt)}
+                    </p>
+                  )}
+                  {!source.manual && (
+                    <a
+                      className="inline-flex py-2 underline"
+                      href={`https://admin.shopify.com/store/aarla-merch/orders/${source.id.split("/").at(-1)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open Shopify order
+                    </a>
+                  )}
+                </div>
+              </details>
+              {!source.manual && customerId && (
+                <OrderReview
+                  customerId={customerId}
+                  orderId={source.id}
+                  post={post}
+                  onChanged={onChanged}
+                  visible={!!source.canReview}
+                />
+              )}
+            </div>
           ))}
         </div>
       )}

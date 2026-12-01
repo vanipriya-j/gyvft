@@ -46,7 +46,7 @@ export default function AccountLayout({
         <div className="mx-auto flex max-w-7xl items-center justify-between">
           <span>Your story. Our telling.</span>
           <div className="flex gap-5">
-            <Link href="/book-a-discovery">Help & contact</Link>
+            <Link href="/help">Help guide</Link>
             <Link href="/privacy">Privacy</Link>
           </div>
         </div>
