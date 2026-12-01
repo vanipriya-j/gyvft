@@ -1,5 +1,6 @@
 "use client";
 import { PointAdjustment } from "./point-adjustment";
+import { RewardExplanation } from "./reward-explanation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, LoaderCircle, Search } from "lucide-react";
 import type {
@@ -411,6 +412,14 @@ export function CustomerRewards({
                 {detail.awaitingApproval} orders are awaiting reward allocation
                 or review.
               </p>
+            )}
+            {detail.explanation && (
+              <RewardExplanation
+                explanation={detail.explanation}
+                balances={detail.customer.balances}
+                customerId={detail.customer.walletId}
+                post={post}
+              />
             )}
             {detail.customer.walletId && (
               <PointAdjustment

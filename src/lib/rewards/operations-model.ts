@@ -15,6 +15,44 @@ export const ledgerCursorSchema = z
 export const couponCursorSchema = z
   .object({ at: z.string().datetime(), id: z.string().uuid() })
   .strict();
+export const rewardSourceCursorSchema = z
+  .object({ at: z.string().datetime(), id: z.string().min(1).max(128) })
+  .strict();
+export type RewardSource = {
+  id: string;
+  manual: boolean;
+  createdAt: string;
+  eligiblePaise: number;
+  earned: number;
+  expected: number;
+  carryInPaise: number;
+  carryOutPaise: number;
+  status: string;
+  reason: string;
+  availableAt: string | null;
+  expiresAt: string | null;
+  used: number;
+  reserved: number;
+  expired: number;
+  removed: number;
+};
+export type RewardSourcePage = {
+  entries: RewardSource[];
+  next: z.infer<typeof rewardSourceCursorSchema> | null;
+};
+export type RewardExplanation = {
+  orderCount: number;
+  orderEarned: number;
+  manualAdded: number;
+  removed: number;
+  expectedOrderPoints: number;
+  reasons: string[];
+  lastOrderSyncAt: string | null;
+  programmeEnabled: boolean;
+  paisePerPoint: number;
+  holdDays: number;
+  sources: RewardSourcePage;
+};
 export type RewardTarget = z.infer<typeof rewardTargetSchema>;
 export type RewardBalances = {
   earned: number;
@@ -78,4 +116,5 @@ export type RewardCustomerDetail = {
   activity: RewardActivityPage;
   coupons: RewardCouponPage;
   awaitingApproval: number;
+  explanation: RewardExplanation;
 };

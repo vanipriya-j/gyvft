@@ -1,6 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LoaderCircle, Search } from "lucide-react";
+import {
+  LoaderCircle,
+  Search,
+  ArrowUp,
+  ArrowDown,
+  ChevronsUpDown,
+} from "lucide-react";
 import { CustomerScreen } from "./customer-screen";
 import "./customers.css";
 import { CustomerWhatsApp } from "./customer-whatsapp";
@@ -9,6 +15,7 @@ import type {
   OperationsCustomerPage,
   OperationsCustomerRow,
   PurchaseTotal,
+  CustomerSort,
 } from "@/lib/customer/operations-customer-model";
 type Post = (
   body: Record<string, unknown>,
@@ -36,6 +43,10 @@ export function OperationsCustomerTable({
   onRequest: (id: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<OperationsCustomerRow | null>(null);
+  const [sort, setSort] = useState<CustomerSort>({
+    key: "recent",
+    direction: "desc",
+  });
   const [input, setInput] = useState(""),
     [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
@@ -59,10 +70,22 @@ export function OperationsCustomerTable({
       setPurchaseBusy(false);
       setPurchaseError("");
       setMessage("");
-      post({ op: "customer_accounts", query, page }, controller.signal)
+      post(
+        {
+          op: "customer_accounts",
+          query,
+          page,
+          sort: sort.key,
+          direction: sort.direction,
+        },
+        controller.signal,
+      )
         .then((r) => {
-          if (!controller.signal.aborted)
+          if (!controller.signal.aborted) {
             setData(r as unknown as OperationsCustomerPage);
+            if (r.purchases)
+              setPurchases(r.purchases as Record<string, PurchaseTotal>);
+          }
         })
         .catch((e) => {
           if (!controller.signal.aborted) setMessage(e.message);
@@ -72,9 +95,9 @@ export function OperationsCustomerTable({
         });
     });
     return () => controller.abort();
-  }, [post, query, page, revision, localRevision]);
+  }, [post, query, page, revision, localRevision, sort]);
   useEffect(() => {
-    if (!data?.customers.length) return;
+    if (!data?.customers.length || data.purchases) return;
     const controller = new AbortController();
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
@@ -101,6 +124,56 @@ export function OperationsCustomerTable({
     });
     return () => controller.abort();
   }, [post, data, purchaseRetry]);
+  function changeSort(key: CustomerSort["key"]) {
+    setPage(0);
+    setSort((s) => ({
+      key,
+      direction:
+        s.key === key && s.direction === "asc"
+          ? "desc"
+          : s.key === key
+            ? "asc"
+            : key === "name"
+              ? "asc"
+              : "desc",
+    }));
+  }
+  function sortHeader(
+    key: CustomerSort["key"],
+    label: string,
+    title: string,
+    secondary = false,
+  ) {
+    const active = sort.key === key,
+      Icon = active
+        ? sort.direction === "asc"
+          ? ArrowUp
+          : ArrowDown
+        : ChevronsUpDown;
+    return (
+      <th
+        className={secondary ? "ops-customer-secondary" : undefined}
+        aria-sort={
+          active
+            ? sort.direction === "asc"
+              ? "ascending"
+              : "descending"
+            : "none"
+        }
+        title={title}
+      >
+        <button
+          className="ops-sort-button"
+          disabled={busy}
+          onClick={() => changeSort(key)}
+          aria-label={`Sort by ${label.toLowerCase()}`}
+        >
+          <span>{label}</span>
+          <Icon className="ops-sort-icon" size={12} aria-hidden="true" />
+        </button>
+      </th>
+    );
+  }
   if (selected) {
     const current =
       data?.customers.find((c) => c.id === selected.id) || selected;
@@ -157,7 +230,9 @@ export function OperationsCustomerTable({
             />
           )}
           {busy
-            ? "Loading customers…"
+            ? sort.key === "purchased"
+              ? "Sorting Aarla purchases…"
+              : "Loading customers…"
             : message || (purchaseBusy ? "Checking purchases…" : purchaseError)}
           {purchaseError && (
             <button
@@ -184,29 +259,26 @@ export function OperationsCustomerTable({
         </colgroup>
         <thead>
           <tr>
-            <th>Customer</th>
-            <th
-              className="ops-customer-secondary"
-              title="Aarla lifetime purchases. GYVFT verified payments are separate in the customer screen."
-            >
-              Purchased
-            </th>
-            <th title="Available reward points. Pending and reserved points appear in the customer screen.">
-              Points
-            </th>
-            <th
-              className="ops-customer-secondary"
-              title="Confirmed gift projects"
-            >
-              Gifts
-            </th>
-            <th
-              className="ops-customer-secondary"
-              title="Open enquiries and gifts in progress"
-            >
-              Open
-            </th>
-            <th>WhatsApp</th>
+            {sortHeader("name", "Customer", "Sort customers by name")}
+            {sortHeader(
+              "purchased",
+              "Purchased",
+              "Aarla lifetime purchases, grouped by currency. Unconfirmed totals appear last.",
+              true,
+            )}
+            {sortHeader(
+              "points",
+              "Points",
+              "Available reward points. Pending and reserved points appear in the customer screen.",
+            )}
+            {sortHeader("gifts", "Gifts", "Confirmed gift projects", true)}
+            {sortHeader(
+              "open",
+              "Open",
+              "Open enquiries and gifts in progress",
+              true,
+            )}
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>

@@ -1,4 +1,18 @@
 import type { RewardTarget } from "@/lib/rewards/operations-model";
+import { z } from "zod";
+export const customerSortKey = z.enum([
+  "recent",
+  "name",
+  "purchased",
+  "points",
+  "gifts",
+  "open",
+]);
+export const customerSortDirection = z.enum(["asc", "desc"]);
+export type CustomerSort = {
+  key: z.infer<typeof customerSortKey>;
+  direction: z.infer<typeof customerSortDirection>;
+};
 export type OperationsCustomerRow = {
   id: string;
   email: string;
@@ -21,6 +35,7 @@ export type OperationsCustomerPage = {
   customers: OperationsCustomerRow[];
   hasMore: boolean;
   rewardsInstalled: boolean;
+  purchases?: Record<string, PurchaseTotal>;
 };
 export type PurchaseTotal = {
   state: "confirmed" | "unavailable" | "sample";

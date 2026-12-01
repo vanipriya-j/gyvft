@@ -1,7 +1,8 @@
 "use client";
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { MessageCircle, X } from "lucide-react";
+import { X } from "lucide-react";
+import { WhatsAppIcon } from "./whatsapp-icon";
 import {
   customerWhatsAppMessage,
   whatsAppDraftUrl,
@@ -50,7 +51,7 @@ export function CustomerWhatsApp({
           title="WhatsApp introduction"
           onClick={(e) => open("introduction", e.currentTarget)}
         >
-          {!compact && <MessageCircle size={16} />}
+          <WhatsAppIcon />
           {compact ? "Intro" : "WhatsApp introduction"}
         </button>
         <button
@@ -60,7 +61,7 @@ export function CustomerWhatsApp({
           title="WhatsApp signup"
           onClick={(e) => open("signup", e.currentTarget)}
         >
-          {!compact && <MessageCircle size={16} />}
+          <WhatsAppIcon />
           {compact ? "Signup" : "WhatsApp signup"}
         </button>
       </div>

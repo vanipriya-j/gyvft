@@ -41,6 +41,41 @@ const person = {
     lastCalculatedAt: "2026-11-30T00:00:00Z",
   },
 };
+const explanation = {
+  orderCount: 3,
+  orderEarned: 100,
+  manualAdded: 0,
+  removed: 0,
+  expectedOrderPoints: 100,
+  reasons: ["1 imported order is awaiting allocation approval."],
+  lastOrderSyncAt: "2026-11-30T00:00:00Z",
+  programmeEnabled: false,
+  paisePerPoint: 5000,
+  holdDays: 14,
+  sources: {
+    entries: [
+      {
+        id: "gid://shopify/Order/1",
+        manual: false,
+        createdAt: "2026-10-01T00:00:00Z",
+        eligiblePaise: 500000,
+        earned: 100,
+        expected: 100,
+        carryInPaise: 0,
+        carryOutPaise: 0,
+        status: "Credited",
+        reason: "Paid retail merchandise",
+        availableAt: "2026-10-15T00:00:00Z",
+        expiresAt: "2027-10-15T00:00:00Z",
+        used: 20,
+        reserved: 10,
+        expired: 5,
+        removed: 0,
+      },
+    ],
+    next: { at: "2026-10-01T00:00:00Z", id: "gid://shopify/Order/1" },
+  },
+};
 const overview = {
   ok: true,
   installed: true,
@@ -64,7 +99,7 @@ const code = {
   checkedAt: "2026-11-29T01:00:00Z",
   orderId: "gid://shopify/Order/123",
 };
-for (const width of [390, 1007, 1440])
+for (const width of [360, 390, 1007, 1440])
   test(`customer table and complete rewards history at ${width}px`, async ({
     page,
   }) => {
@@ -72,9 +107,11 @@ for (const width of [390, 1007, 1440])
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const actions: string[] = [];
+    const commands: Record<string, unknown>[] = [];
     await page.route("**/api/operations/requests", (route) => {
       const body = route.request().postDataJSON();
       actions.push(body.op);
+      commands.push(body);
       expect(route.request().headers()["x-setup-secret"]).toBe(
         "fictional-operator-secret",
       );
@@ -125,6 +162,24 @@ for (const width of [390, 1007, 1440])
     await page.route("**/api/operations/rewards", (route) => {
       const body = route.request().postDataJSON();
       actions.push(body.op);
+      if (body.op === "sources")
+        return route.fulfill({
+          json: {
+            ok: true,
+            result: {
+              entries: [
+                {
+                  ...explanation.sources.entries[0],
+                  id: "gid://shopify/Order/2",
+                  earned: 0,
+                  expected: 0,
+                  status: "14-day hold",
+                },
+              ],
+              next: null,
+            },
+          },
+        });
       if (body.op === "adjustment_status")
         return route.fulfill({
           json: { ok: true, result: { installed: true } },
@@ -162,6 +217,7 @@ for (const width of [390, 1007, 1440])
             ok: true,
             result: {
               customer: person,
+              explanation,
               awaitingApproval: 1,
               activity: {
                 entries: [
@@ -246,6 +302,28 @@ for (const width of [390, 1007, 1440])
     await expect(
       table.getByRole("button", { name: "View rewards", exact: true }),
     ).toHaveCount(0);
+    await expect(
+      table.getByRole("columnheader", { name: "Actions", exact: true }),
+    ).toBeVisible();
+    await expect(table.locator("[data-whatsapp-icon]")).toHaveCount(2);
+    const pointsHeader = table.getByRole("columnheader", { name: /points/i });
+    await table
+      .getByRole("button", { name: "Sort by points", exact: true })
+      .click();
+    await expect(pointsHeader).toHaveAttribute("aria-sort", "descending");
+    await expect(
+      table.getByRole("button", { name: "Alice Example", exact: true }),
+    ).toBeVisible();
+    await table
+      .getByRole("button", { name: "Sort by points", exact: true })
+      .click();
+    await expect(pointsHeader).toHaveAttribute("aria-sort", "ascending");
+    await expect(
+      table.getByRole("button", { name: "Alice Example", exact: true }),
+    ).toBeVisible();
+    expect(
+      commands.filter((c) => c.op === "customer_accounts").at(-1),
+    ).toMatchObject({ sort: "points", direction: "asc", page: 0 });
     const row = table.locator("tbody tr").first();
     expect((await row.boundingBox())!.height).toBeLessThan(90);
     for (const name of ["WhatsApp introduction", "WhatsApp signup"]) {
@@ -280,6 +358,16 @@ for (const width of [390, 1007, 1440])
     await expect(
       page.getByText("Wallet email verification is pending.", { exact: false }),
     ).toBeVisible();
+    const provenance = page.getByRole("region", {
+      name: "How points were calculated",
+    });
+    await expect(provenance).toContainText("1 point per ₹50.00");
+    await provenance.locator("summary").first().click();
+    await expect(provenance).toContainText("100 whole points");
+    await provenance.getByRole("button", { name: "Load more sources" }).click();
+    await expect(provenance).toContainText("14-day hold");
+    await provenance.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `/tmp/gyvft-points-explained-${width}.png` });
     await page.getByRole("button", { name: "Load more activity" }).click();
     await expect(page.getByText("Older earned points")).toBeVisible();
     await page.getByRole("button", { name: "Load more coupons" }).click();
@@ -321,6 +409,138 @@ for (const width of [390, 1007, 1440])
       ),
     ).toBe(true);
   });
+test("purchase sorting reuses ranked totals and a zero balance explains missing history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1007, height: 900 });
+  const bob = {
+    ...customer,
+    id: "55555555-5555-4555-8555-555555555555",
+    name: "Bob Example",
+    email: "bob@example.test",
+    rewards_available: 0,
+    rewards_pending: 0,
+    rewards_reserved: 0,
+    reward_target: { kind: "wallet", id: "gid://shopify/Customer/2" },
+  };
+  const purchases = {
+    [account]: {
+      state: "confirmed",
+      amountPaise: 10000,
+      orders: 1,
+      currency: "INR",
+    },
+    [bob.id]: {
+      state: "confirmed",
+      amountPaise: 20000,
+      orders: 1,
+      currency: "INR",
+    },
+  };
+  const actions: string[] = [];
+  let purchaseChecks = 0;
+  await page.route("**/api/operations/requests", (route) => {
+    const body = route.request().postDataJSON();
+    actions.push(body.op);
+    if (body.op === "customer_accounts")
+      return route.fulfill({
+        json: {
+          ok: true,
+          customers:
+            body.sort === "purchased" && body.direction === "desc"
+              ? [bob, customer]
+              : [customer, bob],
+          hasMore: false,
+          rewardsInstalled: true,
+          ...(body.sort === "purchased" ? { purchases } : {}),
+        },
+      });
+    if (body.op === "customer_purchases") {
+      purchaseChecks++;
+      return route.fulfill({ json: { ok: true, purchases } });
+    }
+    return route.fulfill({ json: { ok: true, requests: [] } });
+  });
+  await page.route("**/api/operations/rewards", (route) => {
+    const body = route.request().postDataJSON();
+    actions.push(body.op);
+    if (body.op === "adjustment_status")
+      return route.fulfill({
+        json: { ok: true, result: { installed: false } },
+      });
+    return route.fulfill({
+      json: {
+        ok: true,
+        result: {
+          customer: {
+            ...person,
+            name: bob.name,
+            email: bob.email,
+            accountEmail: bob.email,
+            accountId: bob.id,
+            walletId: bob.reward_target.id,
+            target: bob.reward_target,
+            balances: {
+              ...person.balances,
+              earned: 0,
+              available: 0,
+              pending: 0,
+              reserved: 0,
+              spent: 0,
+              expired: 0,
+            },
+          },
+          explanation: {
+            ...explanation,
+            orderCount: 0,
+            orderEarned: 0,
+            reasons: [
+              "No orders have been imported into this wallet. An Aarla purchase total does not itself credit points.",
+            ],
+            sources: { entries: [], next: null },
+          },
+          awaitingApproval: 0,
+          activity: { entries: [], next: null },
+          coupons: { entries: [], next: null },
+        },
+      },
+    });
+  });
+  await page.goto("/operations/customers");
+  await page
+    .getByLabel("Operator secret", { exact: true })
+    .fill("fictional-operator-secret");
+  await page.getByRole("button", { name: "Open customer desk" }).click();
+  const table = page.getByRole("table");
+  await expect(table).toContainText("₹200.00");
+  await table.getByRole("button", { name: "Sort by purchased" }).click();
+  await expect(table.locator("tbody tr").first()).toContainText("Bob Example");
+  expect(purchaseChecks).toBe(1);
+  await table.getByRole("button", { name: "Sort by purchased" }).click();
+  await expect(table.locator("tbody tr").first()).toContainText(
+    "Alice Example",
+  );
+  expect(purchaseChecks).toBe(1);
+  await table.getByRole("button", { name: "Bob Example", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Customer sections" })
+    .getByRole("button", { name: "Rewards", exact: true })
+    .click();
+  const provenance = page.getByRole("region", {
+    name: "How points were calculated",
+  });
+  await expect(
+    provenance.getByRole("heading", {
+      name: "Why are there no available points?",
+    }),
+  ).toBeVisible();
+  await expect(provenance).toContainText("No orders have been imported");
+  await provenance.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/tmp/gyvft-zero-points-explanation.png" });
+  expect(actions).not.toContain("adjustment_setup");
+  expect(actions).not.toContain("adjustment_apply");
+  expect(actions).not.toContain("sync");
+});
 test("unavailable purchase totals stay unconfirmed and can be retried", async ({
   page,
 }) => {

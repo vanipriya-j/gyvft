@@ -2,35 +2,62 @@ import "server-only";
 import { withTransaction } from "@/lib/database/client";
 import { AppError } from "@/lib/errors/app-error";
 import { intakeAccessFor } from "./operations-intake";
-import { rewardPeopleForAccounts } from "@/lib/rewards/operations-report";
+import {
+  rewardPeopleForAccounts,
+  rewardAccountAvailableJoin,
+} from "@/lib/rewards/operations-report";
 import { shopifyRequest } from "./shopify";
 import { paise } from "@/lib/rewards/policy";
 import { isDemoAccount } from "./demo-accounts";
 import type {
   OperationsCustomerPage,
   PurchaseTotal,
+  CustomerSort,
 } from "./operations-customer-model";
 export async function operationsCustomerAccounts(
   query: string,
   page: number,
+  sort: CustomerSort = { key: "recent", direction: "desc" },
 ): Promise<OperationsCustomerPage> {
+  const ranked =
+    sort.key === "purchased"
+      ? await purchaseRanking(query, sort.direction)
+      : null;
+  const rankIds = ranked ? ranked.ids.slice(page * 25, page * 25 + 26) : null;
   return withTransaction(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
     const pattern = "%" + query.trim().replace(/[\\%_]/g, "\\$&") + "%";
+    const [ready] =
+      await tx`SELECT to_regclass('gyvft_reward_settings') IS NOT NULL AS ready`;
+    const order = {
+      recent: "s.created_at",
+      name: "lower(COALESCE(NULLIF(s.name,''),s.email))",
+      points: "s.sort_points",
+      gifts: "s.gifts",
+      open: "s.open_requests",
+      purchased: "s.sort_rank",
+    }[sort.key];
+    const direction =
+      sort.key === "purchased"
+        ? "ASC"
+        : sort.direction === "asc"
+          ? "ASC"
+          : "DESC";
     const rows = await tx`WITH selected AS (
-      SELECT a.id,a.email,a.is_active,a.created_at,COALESCE(p.name,'') AS name FROM gyvft_customer_accounts a
-      LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id WHERE a.email ILIKE ${pattern} OR p.name ILIKE ${pattern}
-      ORDER BY a.created_at DESC,a.id DESC LIMIT 26 OFFSET ${page * 25})
-      SELECT s.*,g.* FROM selected s LEFT JOIN LATERAL (
+      SELECT a.id,a.email,a.is_active,a.created_at,COALESCE(p.name,'') AS name,g.*,rewards.sort_points,
+      array_position(${rankIds}::uuid[],a.id) AS sort_rank FROM gyvft_customer_accounts a
+      LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id
+      LEFT JOIN LATERAL (
         SELECT count(*) FILTER(WHERE kind='project')::int AS gifts,count(*) FILTER(WHERE stage<10)::int AS open_requests,
         count(*) FILTER(WHERE kind='project' AND stage>=10)::int AS delivered,
         COALESCE(sum(paid_paise) FILTER(WHERE COALESCE(submission_key,'') NOT LIKE 'gyvft-demo-%'),0) AS verified_paid_paise
-        FROM customer_projects WHERE customer_account_id=s.id AND is_draft=false
-      ) g ON true ORDER BY s.created_at DESC,s.id DESC`;
+        FROM customer_projects WHERE customer_account_id=a.id AND is_draft=false
+      ) g ON true
+      ${tx.unsafe(sort.key === "points" && ready.ready ? rewardAccountAvailableJoin : "LEFT JOIN LATERAL (SELECT 0 AS sort_points) rewards ON true")}
+      WHERE (a.email ILIKE ${pattern} OR p.name ILIKE ${pattern}) AND (${rankIds}::uuid[] IS NULL OR a.id=ANY(${rankIds}::uuid[])))
+      SELECT * FROM selected s ORDER BY ${tx.unsafe(order + " " + direction)},s.id DESC LIMIT 26 OFFSET ${ranked ? 0 : page * 25}`;
     const selected = rows.slice(0, 25),
       ids = selected.map((r) => String(r.id));
-    const [ready] =
-      await tx`SELECT to_regclass('gyvft_reward_settings') IS NOT NULL AS ready`;
     const [access, wallets] = await Promise.all([
       intakeAccessFor(ids, tx),
       ready.ready ? rewardPeopleForAccounts(tx, ids) : Promise.resolve([]),
@@ -38,6 +65,13 @@ export async function operationsCustomerAccounts(
     return {
       hasMore: rows.length > 25,
       rewardsInstalled: !!ready.ready,
+      ...(ranked
+        ? {
+            purchases: Object.fromEntries(
+              ids.map((id) => [id, ranked.totals[id]]),
+            ),
+          }
+        : {}),
       customers: selected.map((row) => {
         const account = access.find((a) => a.account_id === row.id),
           matched = wallets.filter((w) => w.accountId === row.id && w.walletId);
@@ -241,4 +275,64 @@ export async function operationsCustomerGifts(accountId: string, page: number) {
       hasMore: rows.length > 25,
     };
   });
+}
+
+async function purchaseRanking(
+  query: string,
+  direction: CustomerSort["direction"],
+) {
+  const ids = await withTransaction(async (tx) => {
+    await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+    const pattern = "%" + query.trim().replace(/[\\%_]/g, "\\$&") + "%";
+    const rows =
+      await tx`SELECT a.id FROM gyvft_customer_accounts a LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id WHERE a.email ILIKE ${pattern} OR p.name ILIKE ${pattern} ORDER BY a.id LIMIT 1001`;
+    if (rows.length > 1000)
+      throw new AppError(
+        "CONFLICT",
+        "Narrow your search before sorting purchases.",
+      );
+    return rows.map((r) => String(r.id));
+  });
+  // Explicit purchase sorting alone reads the matching lifetime totals. Never
+  // hold the database transaction over Shopify calls or fan out unbounded work.
+  const groups: string[][] = [];
+  for (let n = 0; n < ids.length; n += 25) groups.push(ids.slice(n, n + 25));
+  const totals: Record<string, PurchaseTotal> = {};
+  let next = 0,
+    stopped = false;
+  const deadline = Date.now() + 35000;
+  const worker = async () => {
+    while (next < groups.length && !stopped) {
+      if (Date.now() > deadline)
+        throw new AppError(
+          "CONFLICT",
+          "The purchase sort took too long. Narrow your search and retry.",
+        );
+      const group = groups[next++];
+      try {
+        Object.assign(totals, await operationsCustomerPurchases(group));
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
+    }
+  };
+  const results = await Promise.allSettled([worker(), worker()]);
+  for (const r of results) if (r.status === "rejected") throw r.reason;
+  ids.sort((a, b) => {
+    const x = totals[a],
+      y = totals[b],
+      knownX = x?.state === "confirmed",
+      knownY = y?.state === "confirmed";
+    if (knownX !== knownY) return knownX ? -1 : 1;
+    if (knownX && knownY) {
+      const currency = (x.currency || "INR").localeCompare(y.currency || "INR");
+      if (currency) return currency;
+      const difference =
+        (x.amountPaise! - y.amountPaise!) * (direction === "asc" ? 1 : -1);
+      if (difference) return difference;
+    }
+    return b.localeCompare(a);
+  });
+  return { ids, totals };
 }

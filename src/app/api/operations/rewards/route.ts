@@ -21,16 +21,25 @@ import {
   rewardTargetSchema,
   ledgerCursorSchema,
   couponCursorSchema,
+  rewardSourceCursorSchema,
 } from "@/lib/rewards/operations-model";
 import {
   listRewardCustomers,
   rewardCustomerDetail,
   rewardCustomerActivity,
   rewardCustomerCoupons,
+  rewardCustomerSources,
 } from "@/lib/rewards/operations-report";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
+  z
+    .object({
+      op: z.literal("sources"),
+      customerId: z.string().regex(/^gid:\/\/shopify\/Customer\/\d+$/),
+      before: rewardSourceCursorSchema.nullable().default(null),
+    })
+    .strict(),
   z.object({ op: z.literal("adjustment_status") }).strict(),
   z
     .object({ op: z.literal("adjustment_setup"), confirm: z.literal(true) })
@@ -117,6 +126,11 @@ export async function POST(request: Request) {
         401,
       );
     const body = command.parse(await customerJson(request, 4096));
+    if (body.op === "sources")
+      return customerReply({
+        ok: true,
+        result: await rewardCustomerSources(body.customerId, body.before),
+      });
     let result: unknown;
     if (body.op === "adjustment_status")
       return customerReply({ ok: true, result: await pointAdjustmentStatus() });
