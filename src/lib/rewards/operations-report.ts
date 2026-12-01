@@ -3,6 +3,8 @@ import type { Sql } from "postgres";
 import { withTransaction } from "@/lib/database/client";
 import { AppError } from "@/lib/errors/app-error";
 import { wholePoints } from "./policy";
+import { rewardExplanation, rewardSources } from "./explanation";
+import type { RewardSourcePage } from "./operations-model";
 import type {
   RewardTarget,
   RewardPerson,
@@ -24,10 +26,18 @@ const PEOPLE = `SELECT 'wallet:'||w.customer_id AS key,w.customer_id,a.id AS acc
   SELECT 'account:'||a.id::text,NULL,a.id,COALESCE(p.name,''),a.email,a.email,a.is_active,false
   FROM gyvft_customer_accounts a LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id
   WHERE NOT EXISTS(SELECT 1 FROM gyvft_reward_wallets w WHERE w.account_id=a.id OR (w.account_id IS NULL AND w.email=a.email))`;
+const LOT_NET =
+  "earned-spent-held-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))";
+/** Matches the wallet report's per-wallet clamp and verified/account email association. */
+export const rewardAccountAvailableJoin = `LEFT JOIN LATERAL (
+  SELECT COALESCE(sum(GREATEST(balance.net,0)),0) AS sort_points FROM gyvft_reward_wallets w
+  LEFT JOIN LATERAL (SELECT COALESCE(sum(${LOT_NET}),0) AS net FROM gyvft_reward_lots l WHERE l.customer_id=w.customer_id) balance ON true
+  WHERE w.account_id=a.id OR (w.account_id IS NULL AND w.email=a.email)
+) rewards ON true`;
 const BALANCES = `LEFT JOIN LATERAL (
   SELECT COALESCE(sum(earned),0) AS earned,COALESCE(sum(spent),0) AS spent,
   COALESCE(sum(held),0) AS reserved,COALESCE(sum(expired),0) AS expired,
-  COALESCE(sum(earned-spent-held-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))),0) AS net,max(last_calculated_at) AS last_calculated_at,
+  COALESCE(sum(${LOT_NET}),0) AS net,max(last_calculated_at) AS last_calculated_at,
   COALESCE(bool_or((available_at<=now() AND last_calculated_at<available_at) OR (expires_at<=now() AND last_calculated_at<expires_at)),false) AS update_due
   FROM gyvft_reward_lots l WHERE customer_id=s.customer_id
   ) b ON true
@@ -201,6 +211,7 @@ export async function rewardCustomerDetail(
         activity: { entries: [], next: null },
         coupons: { entries: [], next: null },
         awaitingApproval: 0,
+        explanation: await rewardExplanation(tx, customer),
       };
     const [history, codes, awaiting] = await Promise.all([
       activity(tx, id, null),
@@ -212,6 +223,7 @@ export async function rewardCustomerDetail(
       activity: history,
       coupons: codes,
       awaitingApproval: number(awaiting[0].n),
+      explanation: await rewardExplanation(tx, customer),
     };
   });
 }
@@ -228,5 +240,14 @@ export async function rewardCustomerCoupons(id: string, before: CouponCursor) {
   return read(async (tx) => {
     await requireWallet(tx, id);
     return coupons(tx, id, before);
+  });
+}
+export async function rewardCustomerSources(
+  id: string,
+  before: RewardSourcePage["next"],
+) {
+  return read(async (tx) => {
+    await requireWallet(tx, id);
+    return rewardSources(tx, id, before);
   });
 }

@@ -101,6 +101,37 @@
   white-space: nowrap;
 }
 .ops-contact-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+[data-whatsapp-icon] {
+  color: #218c56;
+  flex-shrink: 0;
+}
+.ops-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  white-space: nowrap;
+  min-height: 32px;
+}
+.ops-sort-icon {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+th[aria-sort="ascending"] .ops-sort-button,
+th[aria-sort="descending"] .ops-sort-button {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ops-sort-button:focus-visible {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
+}
+.ops-contact-button {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 9px;
@@ -209,20 +240,20 @@
     display: none;
   }
   .ops-col-name {
-    width: 49%;
+    width: 40%;
   }
   .ops-col-points {
-    width: 14%;
+    width: 17%;
   }
   .ops-col-contact {
-    width: 37%;
+    width: 43%;
   }
   .ops-customer-table th,
   .ops-customer-table td {
     padding: 10px 4px;
   }
   .ops-contact-button {
-    padding: 7px 6px;
+    padding: 7px 4px;
     min-height: 36px;
     font-size: 11px;
   }
@@ -245,6 +276,110 @@
   }
   .gyvft-app .ops-customers {
     padding: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .ops-contact-button {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ops-sort-button {
+    gap: 2px;
+    font-size: 11px;
+  }
+  .ops-sort-icon {
+    width: 10px;
+  }
+}
+.ops-point-explanation {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.ops-point-equation {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.ops-point-equation dt {
+  font-size: 11px;
+  color: var(--muted-text);
+}
+.ops-point-equation dd {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.ops-point-reasons {
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+.ops-point-reasons h4 {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.ops-point-reasons ul {
+  list-style: disc;
+  padding-left: 18px;
+}
+.ops-point-reasons li + li {
+  margin-top: 4px;
+}
+.ops-point-source {
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.ops-point-source summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 16px;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+  padding: 12px 0;
+  list-style: none;
+}
+.ops-point-source summary::-webkit-details-marker {
+  display: none;
+}
+.ops-point-source summary:focus-visible {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
+}
+.ops-point-source small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-text);
+  margin-top: 3px;
+}
+.ops-point-source[open] .ops-source-expand {
+  transform: rotate(45deg);
+}
+.ops-source-detail {
+  padding: 4px 0 16px;
+  font-size: 13px;
+}
+.ops-source-name {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .ops-point-equation {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ops-point-source summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16px;
+    gap: 8px;
+  }
+  .ops-point-source summary > span:nth-child(2) {
+    display: none;
+  }
+  .ops-source-detail p {
+    overflow-wrap: anywhere;
   }
 }
 .ops-point-adjustment {

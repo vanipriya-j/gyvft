@@ -26,6 +26,7 @@ import {
   rewardCustomerDetail,
   rewardCustomerActivity,
   rewardCustomerCoupons,
+  rewardCustomerSources,
 } from "@/lib/rewards/operations-report";
 import {
   operationsCustomerGifts,
@@ -157,6 +158,169 @@ describe.skipIf(!uri)(
       expect(result.coupons.entries).toHaveLength(25);
       expect(await snapshot()).toBe(before);
       expect(state.shop).not.toHaveBeenCalled();
+    });
+    it("explains recorded earnings, holds, approval and zero balances without changing data", async () => {
+      const before = await snapshot(),
+        detail = await rewardCustomerDetail(target);
+      expect(detail.explanation).toMatchObject({
+        orderCount: 3,
+        orderEarned: 100,
+        manualAdded: 0,
+        expectedOrderPoints: 100,
+        holdDays: 14,
+        paisePerPoint: 5000,
+      });
+      expect(
+        detail.explanation.sources.entries.find((s) => s.id.endsWith("/1")),
+      ).toMatchObject({
+        earned: 100,
+        eligiblePaise: 500000,
+        status: "Credited",
+        used: 20,
+        reserved: 10,
+        expired: 5,
+      });
+      expect(
+        detail.explanation.sources.entries.find((s) => s.id.endsWith("/2"))
+          ?.status,
+      ).toBe("14-day hold");
+      expect(detail.explanation.reasons.join(" ")).toMatch(
+        /awaiting allocation approval/,
+      );
+      const zero = await rewardCustomerDetail({ kind: "wallet", id: wb });
+      expect(zero.explanation.reasons.join(" ")).toMatch(
+        /No orders have been imported/,
+      );
+      const noWallet = await rewardCustomerDetail({ kind: "account", id: c });
+      expect(noWallet.explanation.reasons.join(" ")).toMatch(
+        /No rewards wallet/,
+      );
+      expect(await snapshot()).toBe(before);
+      expect(state.shop).not.toHaveBeenCalled();
+    });
+    it("carries fractional spend across orders and reports manual credit provenance separately", async () => {
+      await sql`UPDATE gyvft_reward_orders SET eligible_paise=2500 WHERE id='gid://shopify/Order/1'`;
+      await sql`UPDATE gyvft_reward_lots SET earned=0,spent=0,held=0,expired=0 WHERE order_id='gid://shopify/Order/1'`;
+      await sql`INSERT INTO gyvft_reward_orders(id,customer_id,email,created_at,paid_at,updated_at,classification,reason,eligible_paise,snapshot_hash,is_historical,authorised) VALUES('gid://shopify/Order/4',${wa},'alice@example.test',now()-interval '29 days',now()-interval '29 days',now(),'d2c','fixture',2500,'four',false,true)`;
+      await sql`INSERT INTO gyvft_reward_lots(order_id,customer_id,earned,available_at,expires_at) VALUES('gid://shopify/Order/4',${wa},1,now()-interval '15 days',now()+interval '300 days')`;
+      const reference = randomUUID(),
+        manual = "gyvft://points/" + reference;
+      await sql`INSERT INTO gyvft_reward_orders(id,customer_id,created_at,paid_at,updated_at,classification,reason,eligible_paise,snapshot_hash,is_historical,authorised) VALUES(${manual},${wa},now(),now(),now(),'excluded','Administrative point credit',0,'manual',false,true)`;
+      await sql`INSERT INTO gyvft_reward_lots(order_id,customer_id,earned,available_at,expires_at) VALUES(${manual},${wa},50,now(),now()+interval '365 days')`;
+      await sql`INSERT INTO gyvft_reward_ledger(customer_id,kind,points,reference,detail) VALUES(${wa},'manual-add',50,${reference},'Owner approved thank-you points')`;
+      const before = await snapshot(),
+        explanation = (await rewardCustomerDetail(target)).explanation;
+      expect(explanation).toMatchObject({
+        orderCount: 4,
+        orderEarned: 1,
+        manualAdded: 50,
+        expectedOrderPoints: 1,
+      });
+      expect(
+        explanation.sources.entries.find((s) => s.id.endsWith("/4")),
+      ).toMatchObject({
+        carryInPaise: 2500,
+        carryOutPaise: 0,
+        expected: 1,
+        earned: 1,
+      });
+      expect(
+        explanation.sources.entries.find((s) => s.id === manual),
+      ).toMatchObject({
+        manual: true,
+        reason: "Owner approved thank-you points",
+        earned: 50,
+      });
+      expect(await snapshot()).toBe(before);
+    });
+    it("paginates complete order provenance without crossing wallets", async () => {
+      await sql`INSERT INTO gyvft_reward_orders(id,customer_id,created_at,updated_at,classification,reason,eligible_paise,snapshot_hash,is_historical,authorised) SELECT 'gid://shopify/Order/'||n,${wa},'2026-01-01T00:00:00.123456Z',now(),'excluded','Not fully paid',0,'source-'||n,false,false FROM generate_series(100,159) n`;
+      const first = (await rewardCustomerDetail(target)).explanation.sources,
+        second = await rewardCustomerSources(wa, first.next),
+        third = await rewardCustomerSources(wa, second.next);
+      expect(
+        new Set(
+          [...first.entries, ...second.entries, ...third.entries].map(
+            (s) => s.id,
+          ),
+        ).size,
+      ).toBe(63);
+      expect(third.next).toBeNull();
+      expect((await rewardCustomerSources(wb, null)).entries).toEqual([]);
+    });
+    it("sorts names, points and project counts across the full customer list before paging", async () => {
+      await sql`INSERT INTO gyvft_customer_accounts(email,password_hash) SELECT 'sort-'||n||'@example.test','fixture' FROM generate_series(1,35) n`;
+      await sql`UPDATE gyvft_customer_accounts SET created_at='2000-01-01' WHERE id=${a}`;
+      const before = await snapshot();
+      for (const key of ["points", "gifts", "open"] as const) {
+        const first = await operationsCustomerAccounts("", 0, {
+          key,
+          direction: "desc",
+        });
+        expect(first.customers[0].id).toBe(a);
+        expect(first.hasMore).toBe(true);
+      }
+      expect(
+        (
+          await operationsCustomerAccounts("", 0, {
+            key: "name",
+            direction: "asc",
+          })
+        ).customers[0].name,
+      ).toBe("Alice Example");
+      expect(
+        (
+          await operationsCustomerAccounts("", 1, {
+            key: "points",
+            direction: "desc",
+          })
+        ).customers,
+      ).toHaveLength(13);
+      expect(await snapshot()).toBe(before);
+      expect(state.shop).not.toHaveBeenCalled();
+    });
+    it("sorts confirmed lifetime purchases globally and returns page totals without writes", async () => {
+      await sql`INSERT INTO gyvft_customer_accounts(email,password_hash) SELECT 'purchase-sort-'||n||'@example.test','fixture' FROM generate_series(1,26) n`;
+      await sql`UPDATE gyvft_customer_accounts SET created_at='2000-01-01' WHERE id=${b}`;
+      state.shop.mockImplementation(
+        async (query: string, variables: { ids?: string[] }) =>
+          query.includes("Email")
+            ? {
+                customers: {
+                  nodes: [],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              }
+            : {
+                nodes: variables.ids!.map((id) => ({
+                  __typename: "Customer",
+                  id,
+                  amountSpent: {
+                    amount: id === wb ? "9999.00" : "0.00",
+                    currencyCode: "INR",
+                  },
+                  numberOfOrders: "1",
+                })),
+              },
+      );
+      const before = await snapshot(),
+        descending = await operationsCustomerAccounts("", 0, {
+          key: "purchased",
+          direction: "desc",
+        }),
+        ascending = await operationsCustomerAccounts("", 0, {
+          key: "purchased",
+          direction: "asc",
+        });
+      expect(descending.customers[0].id).toBe(b);
+      expect(descending.purchases?.[b].amountPaise).toBe(999900);
+      expect(ascending.customers[0].id).toBe(a);
+      expect(ascending.purchases?.[a].amountPaise).toBe(0);
+      expect(descending.hasMore).toBe(true);
+      expect(await snapshot()).toBe(before);
+      expect(
+        state.shop.mock.calls.every(([query]) => query.startsWith("query ")),
+      ).toBe(true);
     });
     it("paginates all ledger entries and coupons without missing same-microsecond records or mixing customers", async () => {
       const first = await rewardCustomerDetail(target);
@@ -382,6 +546,16 @@ describe.skipIf(!uri)(
         (
           await accountsPost(
             req({
+              op: "customer_accounts",
+              sort: "name;DELETE FROM gyvft_customer_accounts",
+            }),
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await accountsPost(
+            req({
               op: "customer_purchases",
               accountIds: Array.from({ length: 26 }, () => a),
             }),
@@ -407,6 +581,21 @@ describe.skipIf(!uri)(
       expect(
         (await rewardsPost(req({ op: "customers" }, "wrong"))).status,
       ).toBe(401);
+      expect(
+        (await rewardsPost(req({ op: "sources", customerId: wa }, "wrong")))
+          .status,
+      ).toBe(401);
+      expect(
+        (
+          await rewardsPost(
+            req({
+              op: "sources",
+              customerId: wa,
+              before: { at: "not-a-date", id: "bad" },
+            }),
+          )
+        ).status,
+      ).toBe(400);
       expect(
         (
           await rewardsPost(

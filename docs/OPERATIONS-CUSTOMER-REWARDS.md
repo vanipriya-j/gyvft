@@ -5,14 +5,20 @@ The customer directory at `/operations/customers` is a searchable, paged table. 
 ## What the table shows
 
 - **Customer:** name/email; click the name for Overview, Rewards and Gifts.
-- **Purchased:** Aarla lifetime spend and order count, checked only for visible customers. Existing links/exact email matches are read without binding or updating customers. Failed/partial lookups stay Not confirmed; sample accounts skip Shopify.
+- **Purchased:** Aarla lifetime spend and order count, normally checked only for visible customers. Existing links/exact email matches are read without binding or updating customers. Failed/partial lookups stay Not confirmed; sample accounts skip Shopify.
 - **Points:** recorded available points; pending/reserved context is in the tooltip and customer screen.
 - **Gifts / Open:** confirmed gift count and open enquiries/projects. Drafts are excluded.
-- **WhatsApp:** inline Intro and Signup buttons open editable previews. Sending remains a manual WhatsApp handoff.
+- **Actions:** inline Intro and Signup buttons with WhatsApp icons open editable previews. Sending remains a manual WhatsApp handoff.
 
 Column context uses tooltips instead of explanatory table paragraphs. Below 760px the table keeps Customer, Points and both contact buttons; other figures remain in the customer screen. Add customer stays visible on mobile. Separate GYVFT verified payments, setup-email actions, requirements and complete histories live behind the name. Aarla and GYVFT payment totals are never added together because they can overlap.
 
 Search and pagination are server-side, in pages of 25, rather than filtering the old 200-account directory snapshot. Accounts without rewards wallets remain visible. Multiple matching wallets can be inspected separately; an email match is never treated as verified ownership.
+
+## Sorting
+
+Click Customer, Purchased, Points, Gifts or Open to toggle ascending/descending sorting. Sorting applies before pagination across the matching customer list, with stable ID tie-breaks; changing the sort returns to page one. The initial view remains newest first. Native name/points/project sorts stay in a read-only database transaction.
+
+Purchased is a live external total. Only this explicit sort fetches totals for all matching customers, in groups of 25 with at most two provider calls active and a bounded time budget. Confirmed zero spend remains distinct from unavailable/sample totals, which sort last in either direction. Currencies are grouped instead of compared as equivalent money. The response includes the displayed purchase totals, avoiding a second visible-page fetch. Searches above 1,000 matches must be narrowed. Connections are released before provider work. No customer/wallet/Shopify writes accompany sorting.
 
 ## Customer rewards detail
 
@@ -21,6 +27,14 @@ Click a customer name, then **Rewards**. The selected wallet opens directly when
 Detail shows recorded available, pending, reserved, used, earned, expired and adjustment-debt points; account/wallet identity and verification state; allocation/review counts; rewards activity; and coupon/redemption history. Coupon states distinguish active, used, confirmation-pending and released records. Stored order references link to the matching Aarla Shopify order when available. Occasion coupons are labelled as offers, rather than points spent from the wallet.
 
 Activity and coupons have independent **Load more** actions. Ledger pagination uses exact bigint ID strings; coupon pagination retains microsecond timestamp precision and UUID ordering. Older history is not clipped to the customer's former 30-activity/10-coupon view.
+
+## Where points came from
+
+The customer Rewards screen explains the recorded balance as order earnings plus manual credits, less used, reserved, expired and manually removed points. It reports the imported order count and last successful Shopify order-sync timestamp separately from programme state. A purchase total alone never proves that reward history has been imported.
+
+Order sources are independently paginated, with expandable eligible amounts, recorded points, fractional-spend carry, approval/review/exclusion reason, payment hold, expiry and use/removal details. The SQL calculation window precedes pagination so carry remains correct on later pages. Manual credits show their saved Operations reason and never count as orders. Zero-balance reasons distinguish no wallet, missing import history, allocation approval, review, exclusions, hold, spend below a whole point, use, reservation, expiry, removals and debt. Stale recorded calculations are flagged; viewing never reconciles or credits points.
+
+The unchanged earning rule is one point per ₹50 of eligible merchandise after discounts/tax (shipping excluded), held for 14 days after successful payment. Approved older orders do not wait another 14 days from signup/import. `/api/cron/rewards` is configured daily at 03:45 UTC / 09:15 IST. It refreshes due wallets and existing reservations even while the programme is paused; new Shopify order syncing requires the programme enabled. Configuration is not evidence of a successful production job run, which was not verified during this release.
 
 ## Read-only boundary
 

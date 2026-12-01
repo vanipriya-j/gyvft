@@ -21,6 +21,10 @@ import { aarlaCouponConnectionStatus } from "@/lib/customer/aarla-shop";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import {
+  customerSortKey,
+  customerSortDirection,
+} from "@/lib/customer/operations-customer-model";
 import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import {
@@ -296,12 +300,17 @@ export async function POST(request: Request) {
           op: z.literal("customer_accounts"),
           query: z.string().trim().max(120).default(""),
           page: z.number().int().min(0).max(10000).default(0),
+          sort: customerSortKey.default("recent"),
+          direction: customerSortDirection.default("desc"),
         })
         .strict()
         .parse(raw);
       return reply({
         ok: true,
-        ...(await operationsCustomerAccounts(input.query, input.page)),
+        ...(await operationsCustomerAccounts(input.query, input.page, {
+          key: input.sort,
+          direction: input.direction,
+        })),
       });
     }
     if (raw.op === "customer_purchases") {
