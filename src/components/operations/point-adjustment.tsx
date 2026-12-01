@@ -118,7 +118,10 @@ export function PointAdjustment({
       ) : !installed ? (
         <>
           <p className="text-sm text-muted-text">
-            Enable audited point adjustments. Existing balances are preserved.
+            One-time setup: enable the history for manual additions and
+            removals. This step does not change any points. The adjustment form
+            appears immediately afterwards and is then available to authorised
+            Operations users.
           </p>
           <label className="mt-3 flex items-center gap-2 text-sm">
             <input
@@ -126,7 +129,7 @@ export function PointAdjustment({
               checked={approved}
               onChange={(e) => setApproved(e.target.checked)}
             />
-            I approve enabling private adjustment records.
+            I approve this one-time setup. No points will be added or removed.
           </label>
           <div className="app-actions">
             <button
@@ -134,7 +137,7 @@ export function PointAdjustment({
               disabled={!!busy || !approved}
               onClick={() => void run("activate")}
             >
-              {busy === "activate" ? "Enabling…" : "Enable point adjustments"}
+              {busy === "activate" ? "Enabling…" : "Enable manual adjustments"}
             </button>
             <a
               className="text-xs underline"
@@ -148,6 +151,10 @@ export function PointAdjustment({
         </>
       ) : (
         <>
+          <p className="text-xs text-muted-text mt-2">
+            For a manual bonus or balance correction. To award points for a
+            purchase, use Review order on that purchase.
+          </p>
           <form
             className="ops-point-form"
             onSubmit={(e) => {
@@ -158,6 +165,7 @@ export function PointAdjustment({
             <label>
               Action
               <select
+                aria-label="Action"
                 className="app-input"
                 value={direction}
                 disabled={!!busy}

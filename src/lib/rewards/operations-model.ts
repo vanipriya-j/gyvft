@@ -22,7 +22,8 @@ export type RewardSource = {
   id: string;
   manual: boolean;
   createdAt: string;
-  eligiblePaise: number;
+  eligiblePaise: number | null;
+  canReview: boolean;
   earned: number;
   expected: number;
   carryInPaise: number;

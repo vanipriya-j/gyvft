@@ -421,3 +421,32 @@ th[aria-sort="descending"] .ops-sort-button {
     padding: 16px;
   }
 }
+
+.gyvft-app .ops-order-review-trigger[hidden] {
+  display: none;
+}
+.ops-order-review {
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+.ops-order-review h2 {
+  font-family: var(--font-serif);
+  font-size: 25px;
+}
+.ops-order-amounts {
+  font-size: 13px;
+  border-block: 1px solid var(--border);
+  padding: 10px 0;
+}
+.ops-order-amounts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.ops-order-amounts > div:last-child {
+  font-weight: 600;
+}
+.ops-order-review .ops-point-preview {
+  margin-top: 16px;
+}

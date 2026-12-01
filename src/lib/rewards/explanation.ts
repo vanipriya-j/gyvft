@@ -17,7 +17,7 @@ const facts = `WITH facts AS (
  COALESCE(l.earned,0) AS earned,COALESCE(l.spent,0) AS spent,COALESCE(l.held,0) AS held,COALESCE(l.expired,0) AS expired,
  LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,COALESCE(l.earned-l.spent-l.held-l.expired,0))) AS removed,
  l.available_at,l.expires_at,
- CASE WHEN o.id LIKE 'gyvft://points/%' THEN (SELECT detail FROM gyvft_reward_ledger j WHERE j.customer_id=o.customer_id AND j.kind='manual-add' AND j.reference=substring(o.id from 16) ORDER BY j.id LIMIT 1) ELSE o.reason END AS source_reason
+ CASE WHEN o.id LIKE 'gyvft://points/%' THEN (SELECT detail FROM gyvft_reward_ledger j WHERE j.customer_id=o.customer_id AND j.kind='manual-add' AND j.reference=substring(o.id from 16) ORDER BY j.id LIMIT 1) WHEN reviewed_version=updated_at THEN COALESCE((SELECT detail FROM gyvft_reward_ledger j WHERE j.customer_id=o.customer_id AND j.kind='review' AND j.reference=o.id ORDER BY j.id DESC LIMIT 1),o.reason) ELSE o.reason END AS source_reason
  FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id AND l.customer_id=$1
  WHERE o.customer_id=$1 OR l.customer_id=$1
 ),basis AS (SELECT *,CASE WHEN NOT manual AND authorised AND mature THEN eligible ELSE 0 END AS native_basis FROM facts),
@@ -53,18 +53,27 @@ export async function rewardSources(
         ? "Excluded"
         : r.classification === "review" && !r.reviewed_current
           ? "Needs review"
-          : !r.authorised
-            ? "Awaiting approval"
-            : !r.mature
-              ? "14-day hold"
-              : n(r.earned) !== expected
-                ? "Recalculation due"
-                : "Credited";
+          : r.classification === "review" &&
+              r.reviewed_current &&
+              n(r.eligible) === 0
+            ? "Not eligible"
+            : !r.authorised
+              ? "Awaiting approval"
+              : !r.mature
+                ? "14-day hold"
+                : n(r.earned) !== expected
+                  ? "Recalculation due"
+                  : "Credited";
     return {
+      canReview:
+        !r.manual && ["Needs review", "Awaiting approval"].includes(status),
       id: String(r.id),
       manual: !!r.manual,
       createdAt: at(r.created_at)!,
-      eligiblePaise: n(r.eligible),
+      eligiblePaise:
+        r.classification === "review" && !r.reviewed_current
+          ? null
+          : n(r.eligible),
       earned: n(r.earned),
       expected,
       carryInPaise: n(
