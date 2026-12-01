@@ -151,19 +151,19 @@ export async function rewardExplanation(
     );
   if (n(r.approval))
     reasons.push(
-      `${n(r.approval)} imported orders are awaiting allocation approval.`,
+      `${n(r.approval)} imported ${n(r.approval) === 1 ? "order is" : "orders are"} awaiting allocation approval.`,
     );
   if (n(r.review))
     reasons.push(
-      `${n(r.review)} orders need review before they can earn points.`,
+      `${n(r.review)} ${n(r.review) === 1 ? "order needs" : "orders need"} review before they can earn points.`,
     );
   if (n(r.excluded))
     reasons.push(
-      `${n(r.excluded)} orders are excluded. Their recorded reasons appear below.`,
+      `${n(r.excluded)} ${n(r.excluded) === 1 ? "order is excluded. Its recorded reason appears" : "orders are excluded. Their recorded reasons appear"} below.`,
     );
   if (n(r.pending))
     reasons.push(
-      `${n(r.pending)} orders are still within the ${rewardsPolicy.holdDays}-day hold after successful payment.`,
+      `${n(r.pending)} ${n(r.pending) === 1 ? "order is" : "orders are"} still within the ${rewardsPolicy.holdDays}-day hold after successful payment.`,
     );
   if (n(r.mature_paise) > 0 && !expectedOrderPoints)
     reasons.push(

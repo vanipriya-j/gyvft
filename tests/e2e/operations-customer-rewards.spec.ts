@@ -47,7 +47,7 @@ const explanation = {
   manualAdded: 0,
   removed: 0,
   expectedOrderPoints: 100,
-  reasons: ["1 imported orders are awaiting allocation approval."],
+  reasons: ["1 imported order is awaiting allocation approval."],
   lastOrderSyncAt: "2026-11-30T00:00:00Z",
   programmeEnabled: false,
   paisePerPoint: 5000,

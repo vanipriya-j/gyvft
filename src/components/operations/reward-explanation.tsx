@@ -129,8 +129,9 @@ export function RewardExplanation({
         </div>
       )}
       <p className="text-xs text-muted-text my-4">
-        {explanation.orderCount} imported orders · Last Shopify order sync:{" "}
-        {date(explanation.lastOrderSyncAt)}
+        {explanation.orderCount} imported{" "}
+        {explanation.orderCount === 1 ? "order" : "orders"} · Last Shopify order
+        sync: {date(explanation.lastOrderSyncAt)}
         {!explanation.programmeEnabled ? " · New-order syncing is paused" : ""}.
         This shows saved records; it does not import missing history or change
         points.
