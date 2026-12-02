@@ -24,6 +24,9 @@ export type OperationsCustomerRow = {
   verified_paid_paise: number;
   setup_pending: boolean;
   setup_email_state: string | null;
+  setup_email_sent_at?: string | null;
+  whatsapp_introduction_sent_at?: string | null;
+  whatsapp_signup_sent_at?: string | null;
   wallets: number;
   rewards_available: number;
   rewards_pending: number;

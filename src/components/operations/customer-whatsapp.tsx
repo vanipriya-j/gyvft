@@ -1,7 +1,7 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { X, Check, LoaderCircle } from "lucide-react";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import {
   customerWhatsAppMessage,
@@ -14,16 +14,37 @@ export function CustomerWhatsApp({
   compact = false,
   savedPhone,
   phoneLoading = false,
+  emailAction,
+  post,
+  onMarked,
 }: {
   customer: OperationsCustomerRow;
   compact?: boolean;
   savedPhone?: string | null;
   phoneLoading?: boolean;
+  emailAction?: ReactNode;
+  post: (body: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  onMarked?: (kind: WhatsAppMessageKind, markedAt: string) => void;
 }) {
   const [kind, setKind] = useState<WhatsAppMessageKind | null>(null),
     [message, setMessage] = useState(""),
     [phoneOverride, setPhone] = useState<string | null>(null),
     [error, setError] = useState("");
+  const [markBusy, setMarkBusy] = useState(false);
+  const [marks, setMarks] = useState<
+    Partial<Record<WhatsAppMessageKind, string>>
+  >({});
+  const markLock = useRef(false),
+    markId = useRef<string | null>(null);
+  const sentAt = (k: WhatsAppMessageKind) =>
+    marks[k] ||
+    (k === "introduction"
+      ? customer.whatsapp_introduction_sent_at
+      : customer.whatsapp_signup_sent_at);
+  const sentTitle = (k: WhatsAppMessageKind) =>
+    sentAt(k)
+      ? ` · Marked sent ${new Date(sentAt(k)!).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`
+      : "";
   const phone = phoneOverride ?? savedPhone ?? "";
   const phoneId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -33,6 +54,7 @@ export function CustomerWhatsApp({
     setMessage(customerWhatsAppMessage(k, customer));
     setPhone(null);
     setError("");
+    markId.current = null;
   }
   function launch() {
     try {
@@ -41,11 +63,42 @@ export function CustomerWhatsApp({
         throw Error("Add a message before opening WhatsApp.");
       const url = whatsAppDraftUrl(message, phone);
       window.open(url, "_blank", "noopener,noreferrer");
-      setKind(null);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Check the number and message.",
       );
+    }
+  }
+  async function markSent() {
+    if (!kind || markLock.current) return;
+    markLock.current = true;
+    setMarkBusy(true);
+    setError("");
+    const markedKind = kind;
+    try {
+      markId.current ||= crypto.randomUUID();
+      const result = await post({
+        op: "whatsapp_mark_sent",
+        account_id: customer.id,
+        kind: markedKind,
+        request_id: markId.current,
+        confirm: true,
+      });
+      const markedAt = String(result.markedAt);
+      if (!Number.isFinite(new Date(markedAt).getTime()))
+        throw new Error("The sent mark could not be confirmed. Try again.");
+      setMarks((current) => ({ ...current, [markedKind]: markedAt }));
+      onMarked?.(markedKind, markedAt);
+      setKind(null);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "The sent mark could not be saved. Try again.",
+      );
+    } finally {
+      markLock.current = false;
+      setMarkBusy(false);
     }
   }
   return (
@@ -55,27 +108,44 @@ export function CustomerWhatsApp({
           type="button"
           className={compact ? "ops-contact-button" : "app-button"}
           aria-label="WhatsApp introduction"
-          title="WhatsApp introduction"
+          title={"1. WhatsApp introduction" + sentTitle("introduction")}
           onClick={(e) => open("introduction", e.currentTarget)}
         >
           <WhatsAppIcon />
           {compact ? "Intro" : "WhatsApp introduction"}
+          {sentAt("introduction") && (
+            <Check
+              size={12}
+              className="ops-sent-check"
+              data-outreach-sent="introduction"
+              aria-hidden="true"
+            />
+          )}
         </button>
+        {emailAction}
         <button
           type="button"
           className={compact ? "ops-contact-button" : "app-button"}
           aria-label="WhatsApp signup"
-          title="WhatsApp signup"
+          title={"3. WhatsApp signup" + sentTitle("signup")}
           onClick={(e) => open("signup", e.currentTarget)}
         >
           <WhatsAppIcon />
           {compact ? "Signup" : "WhatsApp signup"}
+          {sentAt("signup") && (
+            <Check
+              size={12}
+              className="ops-sent-check"
+              data-outreach-sent="signup"
+              aria-hidden="true"
+            />
+          )}
         </button>
       </div>
       <Dialog.Root
         open={!!kind}
         onOpenChange={(v) => {
-          if (!v) setKind(null);
+          if (!v && !markLock.current) setKind(null);
         }}
       >
         <Dialog.Portal>
@@ -99,6 +169,7 @@ export function CustomerWhatsApp({
             <Dialog.Close
               className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center"
               aria-label="Close WhatsApp message"
+              disabled={markBusy}
             >
               <X size={20} />
             </Dialog.Close>
@@ -106,8 +177,8 @@ export function CustomerWhatsApp({
               customer.setup_pending &&
               customer.setup_email_state !== "sent" && (
                 <p className="app-soft mt-4 text-sm">
-                  Send their setup email from Account actions first. Its
-                  delivery has not been confirmed here.
+                  Send their setup email first. It has not yet been accepted for
+                  sending here.
                 </p>
               )}
             <label className="mt-4 block text-sm" htmlFor={phoneId}>
@@ -153,14 +224,35 @@ export function CustomerWhatsApp({
                 type="button"
                 className="app-button primary"
                 onClick={launch}
-                disabled={phoneLoading && !phone.trim()}
+                disabled={markBusy || (phoneLoading && !phone.trim())}
               >
                 Open WhatsApp
               </button>
-              <Dialog.Close className="app-button">Cancel</Dialog.Close>
+              <button
+                type="button"
+                className="app-button"
+                disabled={markBusy || !!(kind && sentAt(kind))}
+                onClick={() => void markSent()}
+              >
+                {markBusy ? (
+                  <LoaderCircle size={16} className="animate-spin" />
+                ) : (
+                  <Check size={16} />
+                )}
+                {markBusy
+                  ? "Saving…"
+                  : kind && sentAt(kind)
+                    ? "Already marked as sent"
+                    : "I’ve sent it"}
+              </button>
+              <Dialog.Close className="app-button" disabled={markBusy}>
+                Cancel
+              </Dialog.Close>
             </div>
             <p className="mt-3 text-xs text-muted-text">
-              Opening WhatsApp does not mark this message as sent or read.
+              After sending in WhatsApp, choose “I’ve sent it” to save your
+              confirmation. You can also mark a message you sent earlier. This
+              records your confirmation, not delivery or read receipts.
             </p>
           </Dialog.Content>
         </Dialog.Portal>

@@ -10,6 +10,7 @@ import { shopifyRequest } from "./shopify";
 import { paise } from "@/lib/rewards/policy";
 import { isDemoAccount } from "./demo-accounts";
 import { whatsAppPhoneNumber } from "./whatsapp-messages";
+import { outreachForAccounts } from "./operations-outreach";
 import type {
   OperationsCustomerPage,
   PurchaseTotal,
@@ -59,9 +60,10 @@ export async function operationsCustomerAccounts(
       SELECT * FROM selected s ORDER BY ${tx.unsafe(order + " " + direction)},s.id DESC LIMIT 26 OFFSET ${ranked ? 0 : page * 25}`;
     const selected = rows.slice(0, 25),
       ids = selected.map((r) => String(r.id));
-    const [access, wallets] = await Promise.all([
+    const [access, wallets, outreach] = await Promise.all([
       intakeAccessFor(ids, tx),
       ready.ready ? rewardPeopleForAccounts(tx, ids) : Promise.resolve([]),
+      outreachForAccounts(tx, ids),
     ]);
     return {
       hasMore: rows.length > 25,
@@ -87,6 +89,16 @@ export async function operationsCustomerAccounts(
           verified_paid_paise: Number(row.verified_paid_paise),
           setup_pending: !!account?.setup_pending,
           setup_email_state: account?.setup_email_state || null,
+          setup_email_sent_at: account?.setup_email_sent_at
+            ? new Date(account.setup_email_sent_at).toISOString()
+            : null,
+          whatsapp_introduction_sent_at:
+            outreach.find(
+              (r) => r.accountId === row.id && r.kind === "introduction",
+            )?.markedAt || null,
+          whatsapp_signup_sent_at:
+            outreach.find((r) => r.accountId === row.id && r.kind === "signup")
+              ?.markedAt || null,
           wallets: matched.length,
           rewards_available: matched.reduce(
             (s, w) => s + w.balances.available,

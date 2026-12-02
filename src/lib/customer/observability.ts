@@ -34,6 +34,7 @@ const operations = new Set([
   "status",
   "aarla-coupon",
   "operations-intake",
+  "operations-whatsapp",
 ]);
 const routes = new Set([
   "/account",
@@ -45,6 +46,7 @@ const routes = new Set([
   "/api/health",
   "/api/operations",
   "/api/operations/intake",
+  "/api/operations/requests",
   "/tell-your-story",
   "/upload-a-brief",
   "/book-a-discovery",

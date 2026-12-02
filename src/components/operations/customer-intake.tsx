@@ -1,7 +1,15 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { LoaderCircle, Plus, Upload, UserPlus, X, Mail } from "lucide-react";
+import {
+  LoaderCircle,
+  Plus,
+  Upload,
+  UserPlus,
+  X,
+  Mail,
+  Check,
+} from "lucide-react";
 import { prepareOptionImage } from "@/lib/customer/option-image-upload";
 import {
   MAX_REQUIREMENT_FILES,
@@ -28,9 +36,17 @@ const button = "app-button min-h-11";
 export function CustomerSetupEmail({
   accountId,
   post,
+  compact = false,
+  onAccepted,
+  alreadyAccepted = false,
+  acceptedAt,
 }: {
   accountId: string;
   post: IntakePost;
+  compact?: boolean;
+  onAccepted?: () => void;
+  alreadyAccepted?: boolean;
+  acceptedAt?: string | null;
 }) {
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -55,6 +71,7 @@ export function CustomerSetupEmail({
       });
       setMessage(String(result.message));
       setSent(result.state === "sent");
+      if (result.state === "sent") onAccepted?.();
     } catch (error) {
       const text =
         error instanceof Error
@@ -68,30 +85,74 @@ export function CustomerSetupEmail({
     }
   }
   return (
-    <div>
+    <div className={compact ? "ops-customer-email-action" : undefined}>
       <button
         type="button"
-        className={button}
+        className={compact ? "ops-contact-button" : button}
+        aria-label={
+          compact
+            ? busy
+              ? "Sending setup email"
+              : sent
+                ? "Setup email accepted"
+                : expired
+                  ? "Send a new setup link"
+                  : "Send setup email"
+            : undefined
+        }
+        title={
+          compact
+            ? message ||
+              (alreadyAccepted && acceptedAt
+                ? `Accepted by email provider ${new Date(acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}. Send another setup email.`
+                : alreadyAccepted
+                  ? "Accepted by email provider. Send another setup email."
+                  : "2. Send a seven-day account setup invitation")
+            : undefined
+        }
         disabled={busy || sent}
         onClick={() => void send()}
       >
         {busy ? (
-          <LoaderCircle size={16} className="animate-spin" />
+          <LoaderCircle size={compact ? 14 : 16} className="animate-spin" />
         ) : (
-          <Mail size={16} />
+          <Mail size={compact ? 14 : 16} />
         )}{" "}
-        {busy
-          ? "Sending setup email…"
-          : sent
-            ? "Setup email accepted"
-            : expired
-              ? "Send a new setup link"
-              : "Send setup email"}
+        {compact
+          ? busy
+            ? "Sending…"
+            : "Email"
+          : busy
+            ? "Sending setup email…"
+            : sent
+              ? "Setup email accepted"
+              : expired
+                ? "Send a new setup link"
+                : "Send setup email"}
+        {compact && (sent || alreadyAccepted) && (
+          <Check
+            size={12}
+            className="ops-sent-check"
+            data-outreach-sent="email"
+            aria-hidden="true"
+          />
+        )}
       </button>
-      <p className="app-note mt-2 max-w-lg" role="status">
-        {message ||
-          "The customer chooses their own password. The invitation is valid for seven days."}
-      </p>
+      {(!compact || message) && (
+        <p
+          className={
+            compact
+              ? sent
+                ? "sr-only"
+                : "ops-contact-status"
+              : "app-note mt-2 max-w-lg"
+          }
+          role="status"
+        >
+          {message ||
+            "The customer chooses their own password. The invitation is valid for seven days."}
+        </p>
+      )}
     </div>
   );
 }

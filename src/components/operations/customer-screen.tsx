@@ -13,6 +13,7 @@ import type {
   PurchaseTotal,
 } from "@/lib/customer/operations-customer-model";
 import { stages } from "@/lib/customer/model";
+import type { WhatsAppMessageKind } from "@/lib/customer/whatsapp-messages";
 type Post = (
   body: Record<string, unknown>,
   signal?: AbortSignal,
@@ -27,6 +28,7 @@ export function CustomerScreen({
   onBack,
   onRequest,
   onChanged,
+  onWhatsAppMarked,
 }: {
   customer: OperationsCustomerRow;
   purchase?: PurchaseTotal;
@@ -37,6 +39,7 @@ export function CustomerScreen({
   onBack: () => void;
   onRequest: (id: string) => Promise<void>;
   onChanged: () => void;
+  onWhatsAppMarked: (kind: WhatsAppMessageKind, markedAt: string) => void;
 }) {
   const [tab, setTab] = useState<"overview" | "rewards" | "gifts">("overview");
   const currency = (n: number, c = "INR") =>
@@ -58,6 +61,8 @@ export function CustomerScreen({
           customer={customer}
           savedPhone={purchase?.phone}
           phoneLoading={phoneLoading}
+          post={post}
+          onMarked={onWhatsAppMarked}
         />
       </div>
       <nav className="ops-person-tabs" aria-label="Customer sections">

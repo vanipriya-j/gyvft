@@ -10,7 +10,8 @@ import {
 import { CustomerScreen } from "./customer-screen";
 import "./customers.css";
 import { CustomerWhatsApp } from "./customer-whatsapp";
-import { type IntakePost } from "./customer-intake";
+import { CustomerSetupEmail, type IntakePost } from "./customer-intake";
+import type { WhatsAppMessageKind } from "@/lib/customer/whatsapp-messages";
 import type {
   OperationsCustomerPage,
   OperationsCustomerRow,
@@ -43,6 +44,35 @@ export function OperationsCustomerTable({
   onRequest: (id: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<OperationsCustomerRow | null>(null);
+  const [acceptedInvitations, setAcceptedInvitations] = useState<
+    Record<string, true>
+  >({});
+  const [whatsappMarks, setWhatsAppMarks] = useState<
+    Record<string, Partial<OperationsCustomerRow>>
+  >({});
+  function markWhatsApp(
+    accountId: string,
+    kind: WhatsAppMessageKind,
+    markedAt: string,
+  ) {
+    const field =
+      kind === "introduction"
+        ? "whatsapp_introduction_sent_at"
+        : "whatsapp_signup_sent_at";
+    setWhatsAppMarks((current) => ({
+      ...current,
+      [accountId]: { ...current[accountId], [field]: markedAt },
+    }));
+  }
+  function outreachCustomer(customer: OperationsCustomerRow) {
+    return {
+      ...customer,
+      ...whatsappMarks[customer.id],
+      ...(acceptedInvitations[customer.id]
+        ? { setup_email_state: "sent" }
+        : {}),
+    };
+  }
   const [sort, setSort] = useState<CustomerSort>({
     key: "recent",
     direction: "desc",
@@ -175,8 +205,9 @@ export function OperationsCustomerTable({
     );
   }
   if (selected) {
-    const current =
+    const customer =
       data?.customers.find((c) => c.id === selected.id) || selected;
+    const current = outreachCustomer(customer);
     return (
       <CustomerScreen
         customer={current}
@@ -191,6 +222,9 @@ export function OperationsCustomerTable({
         }}
         onRequest={onRequest}
         onChanged={() => setLocalRevision((v) => v + 1)}
+        onWhatsAppMarked={(kind, markedAt) =>
+          markWhatsApp(current.id, kind, markedAt)
+        }
       />
     );
   }
@@ -279,12 +313,15 @@ export function OperationsCustomerTable({
               "Open enquiries and gifts in progress",
               true,
             )}
-            <th>Actions</th>
+            <th title="Suggested order: WhatsApp introduction, setup email, WhatsApp signup">
+              Actions
+            </th>
           </tr>
         </thead>
         <tbody>
           {!busy &&
-            data?.customers.map((c) => {
+            data?.customers.map((customer) => {
+              const c = outreachCustomer(customer);
               const purchase = purchases?.[c.id];
               return (
                 <tr key={c.id}>
@@ -361,6 +398,27 @@ export function OperationsCustomerTable({
                       customer={c}
                       savedPhone={purchases?.[c.id]?.phone}
                       phoneLoading={!purchases && !purchaseError}
+                      post={post}
+                      onMarked={(kind, markedAt) =>
+                        markWhatsApp(c.id, kind, markedAt)
+                      }
+                      emailAction={
+                        c.setup_pending ? (
+                          <CustomerSetupEmail
+                            accountId={c.id}
+                            post={intakePost}
+                            compact
+                            alreadyAccepted={c.setup_email_state === "sent"}
+                            acceptedAt={c.setup_email_sent_at}
+                            onAccepted={() =>
+                              setAcceptedInvitations((current) => ({
+                                ...current,
+                                [c.id]: true,
+                              }))
+                            }
+                          />
+                        ) : undefined
+                      }
                       compact
                     />
                   </td>

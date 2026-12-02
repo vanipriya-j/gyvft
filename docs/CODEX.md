@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Customer contact actions and sent marks — 2 December 2026
+
+Owner requested a setup-email action beside both WhatsApp buttons, then clarified that all actions should stay visible. Pending-account rows show Intro → Email → Signup in that suggested order. WhatsApp previews stay open after handoff and offer “I’ve sent it”, including for messages sent before tracking existed. Opening WhatsApp never marks a message. Explicit marks use the existing private customer event stream (`message.sent`, fixed `operations-whatsapp` metadata codes); primary writes are transactional and retry-safe, rather than fail-open telemetry. Customer reads report saved timestamps without writes. Ticks and hover times persist across refresh/profile navigation; email ticks mean provider acceptance, not delivery. No migration or automatic real message batch is involved.
+
 ## WhatsApp emoji handoff — 2 December 2026
 
 An external read-only reproduction confirmed that `wa.me` rewrites emoji in the redirect to U+FFFD. Customer messages now open `https://api.whatsapp.com/send` directly, with a validated phone query when present and a once-encoded UTF-8 text query using `%20` spaces. The direct landing page's Web handoff preserved the complete fictional message. Templates, editable previews, own-address phone fallback and manual sending remain unchanged. Regression checks include emoji, joined/skin-tone sequences, Tamil, accents, newlines and URL punctuation. Existing corrupted WhatsApp drafts need reopening from a fresh Operations preview; this does not resend messages.
