@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Branded customer emails — 2 December 2026
+
+The owner approved the three centered, email-safe table layouts with small GYVFT/Aarla logos. New invitations and newly queued welcomes use the shared `customer/email-layout.ts`; the Rewards welcome derives ₹50 per point, ₹1 value, 14-day hold and 365-day expiry from the existing policy. No joining bonus is promised. Existing welcome queue bodies remain immutable. Invitation retries preserve their exact previous body through an encrypted snapshot in the existing tracking row; pre-release attempted invitations retain their previous format. No migration, customer batch or point change accompanies this release. Owner previews were sent via the Aarla Gmail mailbox; those previews do not verify Resend production delivery. The onboarding tile now says “Invitations sent”, with a provider-acceptance tooltip; counts and filtering are unchanged.
+
 ## Outreach contact formats, email recovery and onboarding filters — 2 December 2026
 
 Own-address contact lookup now accepts a matching surname initial only with the same full first name and token count. Indian mobile numbers with a domestic leading zero normalize to +91; foreign local numbers still need an international prefix. Read-only inspection found three affected formats and the actual formatter resolved them without changing Shopify/customer records.

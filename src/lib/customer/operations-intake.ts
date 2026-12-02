@@ -29,6 +29,11 @@ import { validImage } from "./images";
 import { demoAccountIds } from "./demo-accounts";
 import { sendNotificationEmail } from "@/services/notifications/transports";
 import { setupEmailFailure } from "./setup-email-failure";
+import { setupInvitationEmail } from "./email-layout";
+import {
+  openOperationsValue,
+  sealOperationsValue,
+} from "@/lib/security/operations-values";
 import { logger } from "@/lib/logging/logger";
 import {
   operationsIntakeSchema,
@@ -268,6 +273,7 @@ type SetupMail = {
   expires_at: Date | string;
   created_at: Date | string;
   state: string;
+  attempted_at: Date | string | null;
 };
 export async function sendOperationsSetupEmail(
   accountId: string,
@@ -362,7 +368,8 @@ export async function sendOperationsSetupEmail(
       minute: "2-digit",
       timeZoneName: "short",
     });
-    const tracking = (await onboardingReady(sql))
+    const trackingReady = await onboardingReady(sql);
+    const tracking = trackingReady
       ? trackedEmailLinks(mail.id, url.href, origin)
       : null;
     const link = tracking?.click || url.href;
@@ -384,7 +391,7 @@ export async function sendOperationsSetupEmail(
       new Date(mail.expires_at).getTime() -
         new Date(mail.created_at).getTime() <=
       3601000;
-    const providerInput = legacy
+    let providerInput: Parameters<typeof sendNotificationEmail>[0] = legacy
       ? {
           id: mail.id,
           to: mail.recipient,
@@ -392,6 +399,64 @@ export async function sendOperationsSetupEmail(
           text: `The GYVFT team has prepared your account so you can follow your gifting requests. Choose your own password using this secure link. It expires in one hour.\n\n${url.href}\n\nYour password is private to you. If you were not expecting this invitation, you can ignore it.`,
         }
       : modern;
+    if (trackingReady) {
+      const [saved] =
+        await sql`SELECT body_text,body_html,subject FROM gyvft_customer_mail WHERE id=${mail.id}::uuid AND account_id=${accountId}::uuid AND kind='invitation'`;
+      if (!saved)
+        throw new OperationsIntakeError(
+          "The invitation record needs review before sending.",
+        );
+      const prefix = "gyvft-invitation-body:v1:";
+      if (
+        typeof saved?.body_text === "string" &&
+        saved.body_text.startsWith(prefix)
+      ) {
+        const snapshot = JSON.parse(
+          openOperationsValue(
+            saved.body_text.slice(prefix.length),
+            "gyvft:invitation-body:v1",
+          ),
+        );
+        if (
+          typeof snapshot.subject !== "string" ||
+          typeof snapshot.text !== "string" ||
+          (snapshot.html !== undefined && typeof snapshot.html !== "string")
+        )
+          throw new OperationsIntakeError(
+            "The saved invitation needs review before it can be retried.",
+          );
+        providerInput = {
+          ...providerInput,
+          subject: snapshot.subject,
+          text: snapshot.text,
+          html: snapshot.html,
+        };
+      } else if (saved?.body_text) {
+        // Preserve any existing unversioned invitation body from an older deployment.
+        providerInput = {
+          ...providerInput,
+          subject: String(saved.subject),
+          text: String(saved.body_text),
+          html: saved.body_html ? String(saved.body_html) : undefined,
+        };
+      } else {
+        // Earlier attempts keep their previous layout so the provider's retry key stays valid.
+        if (!legacy && !mail.attempted_at)
+          providerInput = {
+            ...modern,
+            ...setupInvitationEmail(link, expiry, origin, tracking?.open),
+          };
+        const sealed = sealOperationsValue(
+          JSON.stringify({
+            subject: providerInput.subject,
+            text: providerInput.text,
+            ...(providerInput.html ? { html: providerInput.html } : {}),
+          }),
+          "gyvft:invitation-body:v1",
+        );
+        await sql`UPDATE gyvft_customer_mail SET body_text=${prefix + sealed},body_html=NULL WHERE id=${mail.id}::uuid AND account_id=${accountId}::uuid AND kind='invitation' AND body_text IS NULL`;
+      }
+    }
     let providerId: string;
     try {
       providerId = await sendNotificationEmail(providerInput);
