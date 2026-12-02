@@ -1,4 +1,5 @@
 import "server-only";
+import { campaignStorageReady } from "@/lib/campaigns/storage";
 import { z } from "zod";
 import { getSql } from "@/lib/database/client";
 import { onboardingReady } from "./onboarding";
@@ -35,4 +36,10 @@ export async function saveCustomerMailEvent(raw: unknown) {
     WHERE (provider_id=${data.email_id} OR (id=${id.success ? id.data : null}::uuid AND provider_id IS NULL))
     AND recipient=ANY(${data.to.map((email) => email.toLowerCase())}::text[])
     AND ${at}::timestamptz <= now()+interval '5 minutes'`;
+  if (await campaignStorageReady(sql)) {
+    const campaignId = z.string().uuid().safeParse(data.tags?.gyvft_campaign);
+    await sql`UPDATE gyvft_campaign_recipients SET ${column}=LEAST(${column},${at}::timestamptz),provider_id=COALESCE(provider_id,${data.email_id})
+      WHERE (provider_id=${data.email_id} OR (id=${campaignId.success ? campaignId.data : null}::uuid AND provider_id IS NULL))
+      AND batch_id IS NOT NULL AND recipient=ANY(${data.to.map((email) => email.toLowerCase())}::text[]) AND ${at}::timestamptz<=now()+interval '5 minutes'`;
+  }
 }

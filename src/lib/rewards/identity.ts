@@ -1,4 +1,5 @@
 import "server-only";
+import { claimCampaignPoints } from "@/lib/campaigns/credits";
 import { recordOnboardingAction } from "@/lib/customer/onboarding";
 import type { CustomerAccount } from "@/lib/customer/session";
 import { getSql, withTransaction } from "@/lib/database/client";
@@ -104,6 +105,7 @@ export async function confirmRewardVerification(
       throw rewardConflict(
         "This Aarla wallet is already connected to another account. Contact GYVFT.",
       );
+    await claimCampaignPoints(tx, account.id);
   });
   await recordOnboardingAction(account.id, "rewards-connected");
   return { message: "Email confirmed. Your Aarla rewards are connected." };

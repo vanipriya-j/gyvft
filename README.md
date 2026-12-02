@@ -18,6 +18,8 @@ Customer signup/sign-in uses GYVFT-owned database accounts and secure session co
 
 ## Customer portal guides
 
+- [Customer campaigns: New Year bonuses, scheduling and results](docs/CAMPAIGNS.md)
+
 - [Customer-facing help guide](https://www.gyvft.com/help) · [content/maintenance notes](docs/CUSTOMER-HELP.md)
 
 - [Operations: review and allocate a single order’s rewards](docs/ORDER-REWARDS-REVIEW.md)

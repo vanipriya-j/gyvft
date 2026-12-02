@@ -38,6 +38,7 @@ type Wallet = {
   } | null;
 };
 type View = {
+  campaignBonuses?: { name: string; points: number; expires_at: string }[];
   demo?: boolean;
   installed: boolean;
   enabled: boolean;
@@ -207,6 +208,41 @@ export function RewardsWallet({ email }: { email: string }) {
         </section>
       ) : (
         <>
+          {!!data.campaignBonuses?.length && (
+            <section className="app-panel max-w-2xl">
+              <Sparkles className="text-olive-dark" />
+              <h2 className="mt-3">A little extra, just for you.</h2>
+              {data.campaignBonuses.map((b) => (
+                <p key={b.name} className="mt-2">
+                  <strong>
+                    {b.name}: {b.points} points
+                  </strong>{" "}
+                  · Claim by{" "}
+                  {new Date(b.expires_at).toLocaleDateString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                  .
+                </p>
+              ))}
+              {data.verified ? (
+                <button
+                  className="app-button primary mt-4"
+                  disabled={!!busy}
+                  onClick={() => void command("claim-campaign")}
+                >
+                  Add bonus to my rewards
+                </button>
+              ) : (
+                <p className="mt-3">
+                  Your bonus is set aside. Confirm your email below to connect
+                  your Aarla rewards.
+                </p>
+              )}
+            </section>
+          )}
           {!data.verified ? (
             <section className="app-panel max-w-2xl">
               <Sparkles className="text-olive-dark" />
