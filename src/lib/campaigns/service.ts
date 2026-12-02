@@ -96,7 +96,7 @@ export async function campaignReport(id?: string, page = 0) {
     (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id) AS accounts,
     (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND r.credited_at IS NOT NULL) AS credited,
     (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND r.credited_at IS NULL AND r.skipped_at IS NULL AND r.expires_at>now()) AS awaiting_connection,
-    (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND r.accepted_at IS NOT NULL) AS sent,
+    (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND (r.accepted_at IS NOT NULL OR r.provider_id IS NOT NULL)) AS sent,
     (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND r.delivered_at IS NOT NULL) AS delivered,
     (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND r.opened_at IS NOT NULL) AS opened,
     (SELECT count(*)::int FROM gyvft_campaign_recipients r WHERE r.campaign_id=c.id AND r.clicked_at IS NOT NULL) AS clicked,
@@ -170,6 +170,9 @@ export async function processCampaigns() {
     started = Date.now();
   if (!(await campaignStorageReady(sql)))
     return { installed: false, credited: 0, batches: 0 };
+  // Signed callbacks can prove acceptance even when the original HTTP response was lost.
+  // Reconcile that proof without issuing another provider request, including after 23 hours.
+  await sql`UPDATE gyvft_campaign_mail_batches b SET state='accepted',error_code=NULL WHERE b.state<>'accepted' AND cardinality(b.recipient_ids)=(SELECT count(*) FROM gyvft_campaign_recipients r WHERE r.batch_id=b.id AND r.provider_id IS NOT NULL)`;
   await freezeAudience();
   let credited = 0,
     batches = 0;

@@ -225,6 +225,25 @@ describe.skipIf(!uri)("customer campaigns in an isolated database", () => {
         await sql`SELECT state FROM gyvft_campaign_mail_batches WHERE campaign_id=${second}::uuid`
       )[0].state,
     ).toBe("held");
+    const recipients =
+      await sql`SELECT id,recipient FROM gyvft_campaign_recipients WHERE campaign_id=${second}::uuid`;
+    for (const r of recipients)
+      await saveCustomerMailEvent({
+        type: "email.sent",
+        created_at: new Date().toISOString(),
+        data: {
+          email_id: randomUUID(),
+          to: [r.recipient],
+          tags: { gyvft_campaign: r.id },
+        },
+      });
+    await processCampaigns();
+    expect(state.send).toHaveBeenCalledTimes(n);
+    expect(
+      (
+        await sql`SELECT state FROM gyvft_campaign_mail_batches WHERE campaign_id=${second}::uuid`
+      )[0].state,
+    ).toBe("accepted");
   });
   it("suppresses failed addresses without removing their point entitlement and records only matching delivery events", async () => {
     await sql`INSERT INTO gyvft_customer_mail(account_id,recipient,kind,subject,bounced_at) VALUES(${unlinked}::uuid,'unlinked@example.test','aarla-welcome','fixture',now())`;
