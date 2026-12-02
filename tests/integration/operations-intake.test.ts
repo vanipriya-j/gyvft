@@ -433,11 +433,18 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
     });
     const first = state.send.mock.calls[0][0];
     expect(first.to).toMatch(/@example.test$/);
+    expect(first.html).toContain("/images/brand/aarla-logo.png");
+    const [snapshot] =
+      await sql`SELECT body_text,body_html FROM gyvft_customer_mail WHERE id=${id}::uuid`;
+    expect(snapshot.body_text).toMatch(/^gyvft-invitation-body:v1:/);
+    expect(snapshot.body_text).not.toContain(first.html);
+    expect(snapshot.body_html).toBeNull();
     const url = new URL(first.text.match(/https:\/\/\S+/)[0]);
     const resolved = url.pathname.startsWith("/api/email-tracking/")
       ? new URL((await emailTrackingDestination(id))!, "https://www.gyvft.com")
       : url;
     const token = resolved.searchParams.get("reset")!;
+    expect(snapshot.body_text).not.toContain(token);
     const [stored] =
       await sql`SELECT * FROM gyvft_customer_setup_emails WHERE id=${id}::uuid`;
     expect(stored.token_hash).toBe(hashOpaqueToken(token));
@@ -485,6 +492,27 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
         await sql`SELECT password_hash FROM gyvft_customer_accounts WHERE id=${existingId}::uuid`
       )[0].password_hash,
     ).toBe(existingHash);
+  });
+  it("preserves a pre-redesign attempt and never sends a corrupted snapshot", async () => {
+    const result = await createOperationsIntake(newInput());
+    const id = randomUUID();
+    state.send.mockRejectedValueOnce(Error("fixture failure"));
+    await sendOperationsSetupEmail(result.account_id, id);
+    await sql`UPDATE gyvft_customer_mail SET body_text=NULL,body_html=NULL WHERE id=${id}::uuid`;
+    await sendOperationsSetupEmail(result.account_id, id);
+    expect(state.send.mock.calls[1][0].html).not.toContain(
+      "/images/brand/aarla-logo.png",
+    );
+    const other = await createOperationsIntake(newInput());
+    const otherId = randomUUID();
+    state.send.mockRejectedValueOnce(Error("fixture failure"));
+    await sendOperationsSetupEmail(other.account_id, otherId);
+    await sql`UPDATE gyvft_customer_mail SET body_text='gyvft-invitation-body:v1:corrupted' WHERE id=${otherId}::uuid`;
+    const count = state.send.mock.calls.length;
+    expect(
+      await sendOperationsSetupEmail(other.account_id, otherId),
+    ).toMatchObject({ state: "failed" });
+    expect(state.send).toHaveBeenCalledTimes(count);
   });
   it("retries a transient send with the same body and records safe guidance for a quota rejection", async () => {
     const result = await createOperationsIntake(newInput());

@@ -11,7 +11,7 @@ export const onboardingFilters = [
 export type OnboardingFilter = (typeof onboardingFilters)[number];
 export const onboardingTiles = [
   { filter: "all", total: "prepared", label: "Accounts in cohort" },
-  { filter: "invited", total: "invited", label: "Invites accepted" },
+  { filter: "invited", total: "invited", label: "Invitations sent" },
   { filter: "delivered", total: "delivered", label: "Delivery confirmed" },
   { filter: "opened", total: "opened", label: "Open reported" },
   { filter: "clicked", total: "clicked", label: "Click reported" },

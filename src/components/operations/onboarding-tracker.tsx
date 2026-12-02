@@ -178,6 +178,11 @@ export function OnboardingTracker({
                 className="app-soft onboarding-tile"
                 key={stage}
                 aria-label={label}
+                title={
+                  stage === "invited"
+                    ? "Customers whose invitation was accepted for sending by the email provider. Account setup is reported separately."
+                    : label
+                }
                 aria-pressed={filter === stage}
                 aria-controls={tableId}
                 onClick={() => {
