@@ -9,6 +9,7 @@ import {
 import { shopifyRequest } from "./shopify";
 import { paise } from "@/lib/rewards/policy";
 import { isDemoAccount } from "./demo-accounts";
+import { whatsAppPhoneNumber } from "./whatsapp-messages";
 import type {
   OperationsCustomerPage,
   PurchaseTotal,
@@ -109,17 +110,18 @@ export async function operationsCustomerAccounts(
   });
 }
 export const CUSTOMER_PURCHASES = `query GYVFTOperationsCustomerPurchases($ids:[ID!]!) {
-  nodes(ids:$ids) { __typename ... on Customer { id amountSpent { amount currencyCode } numberOfOrders } }
+  nodes(ids:$ids) { __typename ... on Customer { id amountSpent { amount currencyCode } numberOfOrders defaultPhoneNumber { phoneNumber } } }
 }`;
 export const CUSTOMER_PURCHASES_EMAIL = `query GYVFTOperationsCustomerPurchasesEmail($query:String!,$after:String) {
   customers(first:100,query:$query,after:$after) { pageInfo { hasNextPage endCursor }
-    nodes { id defaultEmailAddress { emailAddress } amountSpent { amount currencyCode } numberOfOrders } }
+    nodes { id defaultEmailAddress { emailAddress } amountSpent { amount currencyCode } numberOfOrders defaultPhoneNumber { phoneNumber } } }
 }`;
 type PurchaseNode = {
   id: string;
   amountSpent: { amount: string; currencyCode: string };
   numberOfOrders: string;
   defaultEmailAddress?: { emailAddress: string } | null;
+  defaultPhoneNumber?: { phoneNumber: string } | null;
   __typename?: string;
 };
 export async function operationsCustomerPurchases(
@@ -225,11 +227,30 @@ export async function operationsCustomerPurchases(
             },
           ];
         const matched = account.ids.map((id) => nodes.get(id));
+        // Only the customer's primary contact, never a gift recipient's shipping phone.
+        // Conflicting customer records need an operator to choose the correct number.
+        const phones = new Set<string>();
+        let invalidPhone = false;
+        for (const node of matched) {
+          try {
+            const phone = whatsAppPhoneNumber(
+              node?.defaultPhoneNumber?.phoneNumber || "",
+            );
+            if (phone) phones.add(phone);
+          } catch {
+            invalidPhone = true;
+          }
+        }
+        const phone =
+          !invalidPhone && matched.every(Boolean) && phones.size === 1
+            ? "+" + [...phones][0]
+            : null;
         let value: PurchaseTotal = {
           state: "unavailable",
           amountPaise: null,
           orders: null,
           currency: null,
+          phone,
         };
         if (
           matched.length > 0 &&
@@ -247,6 +268,7 @@ export async function operationsCustomerPurchases(
               amountPaise: amount,
               orders,
               currency: matched[0]?.amountSpent.currencyCode || "INR",
+              phone,
             };
         }
         return [account.id, value];

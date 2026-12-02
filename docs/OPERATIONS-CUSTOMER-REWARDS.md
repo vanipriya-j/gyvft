@@ -67,3 +67,9 @@ The account email is unique. Public signup with an existing email cannot create 
 Disposable local database tests cover recorded balances, no-write snapshots, complete history pagination, bigint/microsecond cursors, customer isolation, unverified email matches, stale calculation flags, table counts, literal searches, pagination, purchase lookup failures and operator access. Purchase queries are validated against Admin API 2026-10. Browser checks use fictional customers and intercepted provider/report responses; live production account data and Shopify credentials remain owner-side checks.
 
 Manual-adjustment fixture tests additionally cover no-write previews, exact replay, stale/tampered inputs, wallet isolation, reserved-point protection, refund/debt handling, credit expiry and coupon reservations. Browser checks cover 390/1007/1440px layouts, profile navigation and explicit preview/cancel/apply using fictional data.
+
+## WhatsApp recipients
+
+Both customer WhatsApp buttons prefill the primary phone on the matched Aarla customer record, including from the customer detail screen. The existing purchase lookup supplies the contact without another request or saved account change. You can edit the number for one message. Missing/invalid contacts and conflicting or incomplete matches require entering a number or choosing a WhatsApp contact; gift delivery numbers are not used. Opening WhatsApp still requires reviewing and manually sending the message.
+
+Recipient-prefill validation: production build/typecheck and focused lint passed; 21 disposable database checks and two message/URL unit checks passed. Seven browser checks cover mobile/desktop handoffs, customer details, per-message edits and late lookups; all handoffs are intercepted. Both queries validate against the pinned Admin API 2026-10 schema. No live customer message or record change was executed.

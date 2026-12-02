@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { WhatsAppIcon } from "./whatsapp-icon";
@@ -12,24 +12,31 @@ import type { OperationsCustomerRow } from "@/lib/customer/operations-customer-m
 export function CustomerWhatsApp({
   customer,
   compact = false,
+  savedPhone,
+  phoneLoading = false,
 }: {
   customer: OperationsCustomerRow;
   compact?: boolean;
+  savedPhone?: string | null;
+  phoneLoading?: boolean;
 }) {
   const [kind, setKind] = useState<WhatsAppMessageKind | null>(null),
     [message, setMessage] = useState(""),
-    [phone, setPhone] = useState(""),
+    [phoneOverride, setPhone] = useState<string | null>(null),
     [error, setError] = useState("");
+  const phone = phoneOverride ?? savedPhone ?? "";
+  const phoneId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
   function open(k: WhatsAppMessageKind, button: HTMLButtonElement) {
     opener.current = button;
     setKind(k);
     setMessage(customerWhatsAppMessage(k, customer));
-    setPhone("");
+    setPhone(null);
     setError("");
   }
   function launch() {
     try {
+      if (phoneLoading && !phone.trim()) return;
       if (!message.trim())
         throw Error("Add a message before opening WhatsApp.");
       const url = whatsAppDraftUrl(message, phone);
@@ -103,22 +110,29 @@ export function CustomerWhatsApp({
                   delivery has not been confirmed here.
                 </p>
               )}
-            <label className="mt-4 block text-sm">
-              WhatsApp number · optional
-              <input
-                className="app-input mt-2 w-full"
-                type="tel"
-                value={phone}
-                maxLength={40}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+91…"
-              />
-              <span className="mt-1 block text-xs text-muted-text">
-                Enter an Indian mobile or an international number with country
-                code. Leave blank to choose a contact in WhatsApp. The number is
-                used for this message only.
-              </span>
+            <label className="mt-4 block text-sm" htmlFor={phoneId}>
+              WhatsApp number
             </label>
+            <input
+              id={phoneId}
+              aria-describedby={phoneId + "-hint"}
+              className="app-input mt-2 w-full"
+              type="tel"
+              value={phone}
+              maxLength={40}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91…"
+            />
+            <span
+              id={phoneId + "-hint"}
+              className="mt-1 block text-xs text-muted-text"
+            >
+              {phoneLoading
+                ? "Loading the customer’s saved number…"
+                : savedPhone
+                  ? "From their Aarla customer record. You can edit it for this message."
+                  : "No saved customer number is available. Enter one with country code, or leave blank to choose a WhatsApp contact."}
+            </span>
             <label className="mt-4 block text-sm">
               Message
               <textarea
@@ -139,6 +153,7 @@ export function CustomerWhatsApp({
                 type="button"
                 className="app-button primary"
                 onClick={launch}
+                disabled={phoneLoading && !phone.trim()}
               >
                 Open WhatsApp
               </button>

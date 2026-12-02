@@ -20,6 +20,7 @@ type Post = (
 export function CustomerScreen({
   customer,
   purchase,
+  phoneLoading = false,
   post,
   rewardsPost,
   intakePost,
@@ -29,6 +30,7 @@ export function CustomerScreen({
 }: {
   customer: OperationsCustomerRow;
   purchase?: PurchaseTotal;
+  phoneLoading?: boolean;
   post: Post;
   rewardsPost: Post;
   intakePost: IntakePost;
@@ -52,7 +54,11 @@ export function CustomerScreen({
           <h2>{customer.name || customer.email}</h2>
           <p>{customer.email}</p>
         </div>
-        <CustomerWhatsApp customer={customer} />
+        <CustomerWhatsApp
+          customer={customer}
+          savedPhone={purchase?.phone}
+          phoneLoading={phoneLoading}
+        />
       </div>
       <nav className="ops-person-tabs" aria-label="Customer sections">
         {(["overview", "rewards", "gifts"] as const).map((t) => (

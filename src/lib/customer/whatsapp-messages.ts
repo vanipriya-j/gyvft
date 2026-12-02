@@ -10,7 +10,7 @@ export function customerWhatsAppMessage(
     ? `Hi ${name}, your GYVFT account is ready to set up 🎁\n\nOpen the invitation email from GYVFT by Aarla, tap “Set up my GYVFT account”, and choose your password. The invitation is valid for seven days.\n\nUse ${customer.email} to sign in to the account we’ve prepared for you. You can then connect your Aarla Rewards and explore GYVFT at your own pace.\n\nCan’t find the email? Check Spam or Promotions, or reply here and we’ll help.`
     : `Hi ${name}! You can sign in to your GYVFT account using ${customer.email}:\nhttps://www.gyvft.com/account/login\n\nYour people, occasions, gifts and Aarla benefits are all there. If you need a new password, choose “Forgot password” on the sign-in page.`;
 }
-export function whatsAppDraftUrl(message: string, phone: string) {
+export function whatsAppPhoneNumber(phone: string) {
   const raw = phone.trim();
   let number = "";
   if (raw) {
@@ -26,7 +26,10 @@ export function whatsAppDraftUrl(message: string, phone: string) {
         "Use 10 digits for India, or include the country code for an international number.",
       );
   }
-  const url = new URL("https://wa.me/" + number);
+  return number;
+}
+export function whatsAppDraftUrl(message: string, phone: string) {
+  const url = new URL("https://wa.me/" + whatsAppPhoneNumber(phone));
   url.searchParams.set("text", message);
   return url.href;
 }

@@ -42,4 +42,5 @@ export type PurchaseTotal = {
   amountPaise: number | null;
   orders: number | null;
   currency: string | null;
+  phone?: string | null;
 };
