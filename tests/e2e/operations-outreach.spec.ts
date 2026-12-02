@@ -85,9 +85,14 @@ for (const width of [390, 1440]) {
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
       ),
     );
-    expect(url.hostname).toBe("wa.me");
-    expect(url.pathname).toBe("/919876543210");
+    expect(url.hostname).toBe("api.whatsapp.com");
+    expect(url.pathname).toBe("/send");
+    expect(url.searchParams.get("phone")).toBe("919876543210");
     expect(url.searchParams.get("text")).toContain("Hello Alice!");
+    expect(url.searchParams.get("text")).toContain("💛\n\n");
+    expect(url.searchParams.get("text")).toContain("🎁 Aarla Rewards");
+    expect(url.searchParams.get("text")).toContain("✨ One place");
+    expect(url.searchParams.get("text")).not.toContain("\uFFFD");
     await page
       .getByRole("button", { name: "WhatsApp signup", exact: true })
       .click();
@@ -108,8 +113,9 @@ for (const width of [390, 1440]) {
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
       ),
     );
-    expect(url.pathname).toBe("/919876543210");
+    expect(url.searchParams.get("phone")).toBe("919876543210");
     expect(url.searchParams.get("text")).toContain("seven days");
+    expect(url.searchParams.get("text")).toContain("🎁\n\n");
     // An operator can override the saved contact for one message; reopening resets it.
     await page
       .getByRole("button", { name: "WhatsApp signup", exact: true })
@@ -125,7 +131,7 @@ for (const width of [390, 1440]) {
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
       ),
     );
-    expect(url.pathname).toBe("/447700900123");
+    expect(url.searchParams.get("phone")).toBe("447700900123");
     await page.getByRole("button", { name: "Alice", exact: true }).click();
     await page
       .getByRole("button", { name: "WhatsApp introduction", exact: true })

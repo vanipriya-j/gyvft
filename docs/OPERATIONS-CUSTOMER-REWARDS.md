@@ -70,6 +70,8 @@ Manual-adjustment fixture tests additionally cover no-write previews, exact repl
 
 ## WhatsApp recipients
 
+Messages open WhatsApp's direct `api.whatsapp.com/send` link. The `wa.me` redirect was observed corrupting emoji into replacement characters; direct, once-encoded UTF-8 links preserve emoji and paragraph breaks. Refresh Operations and open a fresh preview after this fix. Sending remains manual in WhatsApp.
+
 Both customer WhatsApp buttons prefill the phone on the matched Aarla customer record, including from the customer detail screen. Prefer the primary phone; if it is empty, use the default-address phone only when the full address name matches the Shopify customer name (ignoring case, spacing and punctuation). Indian address numbers receive +91; other countries need an explicit international prefix. The existing purchase lookup supplies the contact without another request or saved account change. You can edit the number for one message. Missing/invalid contacts and conflicting or incomplete matches require entering a number or choosing a WhatsApp contact. Other recipients' address phones are not substituted. Opening WhatsApp still requires reviewing and manually sending the message.
 
 Recipient-prefill validation: production build/typecheck and focused lint passed; 23 disposable database checks and two message/URL unit checks passed, including own-address fallback, primary-phone precedence, other recipients and foreign-number handling. Seven browser checks cover mobile/desktop handoffs, customer details, per-message edits and late lookups; all handoffs are intercepted. Both queries validate against the pinned Admin API 2026-10 schema. No live customer message or record change was executed.
