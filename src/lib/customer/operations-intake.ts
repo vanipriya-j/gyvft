@@ -28,6 +28,7 @@ import {
 import { validImage } from "./images";
 import { demoAccountIds } from "./demo-accounts";
 import { sendNotificationEmail } from "@/services/notifications/transports";
+import { setupEmailFailure } from "./setup-email-failure";
 import { logger } from "@/lib/logging/logger";
 import {
   operationsIntakeSchema,
@@ -85,11 +86,13 @@ export async function intakeAccessFor(
       setup_pending: boolean;
       setup_email_state: string | null;
       setup_email_sent_at: string | null;
+      setup_email_request_id: string | null;
     }[]
   >`SELECT i.account_id,
     NOT EXISTS(SELECT 1 FROM gyvft_customer_password_resets r WHERE r.account_id=i.account_id AND r.used_at IS NOT NULL) AS setup_pending,
-    (SELECT state FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC LIMIT 1) AS setup_email_state,
-    (SELECT sent_at FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC LIMIT 1) AS setup_email_sent_at
+    (SELECT state FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC,id DESC LIMIT 1) AS setup_email_state,
+    (SELECT sent_at FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC,id DESC LIMIT 1) AS setup_email_sent_at,
+    (SELECT id FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC,id DESC LIMIT 1) AS setup_email_request_id
     FROM gyvft_operations_intakes i WHERE i.created_account AND i.account_id=ANY(${accountIds}::uuid[])`;
 }
 export async function intakeCustomers(
@@ -381,16 +384,29 @@ export async function sendOperationsSetupEmail(
       new Date(mail.expires_at).getTime() -
         new Date(mail.created_at).getTime() <=
       3601000;
-    const providerId = await sendNotificationEmail(
-      legacy
-        ? {
-            id: mail.id,
-            to: mail.recipient,
-            subject: modern.subject,
-            text: `The GYVFT team has prepared your account so you can follow your gifting requests. Choose your own password using this secure link. It expires in one hour.\n\n${url.href}\n\nYour password is private to you. If you were not expecting this invitation, you can ignore it.`,
-          }
-        : modern,
-    );
+    const providerInput = legacy
+      ? {
+          id: mail.id,
+          to: mail.recipient,
+          subject: modern.subject,
+          text: `The GYVFT team has prepared your account so you can follow your gifting requests. Choose your own password using this secure link. It expires in one hour.\n\n${url.href}\n\nYour password is private to you. If you were not expecting this invitation, you can ignore it.`,
+        }
+      : modern;
+    let providerId: string;
+    try {
+      providerId = await sendNotificationEmail(providerInput);
+    } catch (error) {
+      // A bounded retry reuses the exact request body and provider idempotency key.
+      if (
+        !error ||
+        typeof error !== "object" ||
+        !("retryable" in error) ||
+        error.retryable !== true
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      providerId = await sendNotificationEmail(providerInput);
+    }
     await sql`UPDATE gyvft_customer_setup_emails SET state='sent',sent_at=now() WHERE id=${mail.id}::uuid`;
     // Sending succeeded even if secondary tracking cannot be updated.
     try {
@@ -405,7 +421,8 @@ export async function sendOperationsSetupEmail(
       message:
         "Setup email accepted by the email provider. Ask the customer to check their inbox; delivery is not yet confirmed.",
     };
-  } catch {
+  } catch (error) {
+    const failure = setupEmailFailure(error);
     await sql`UPDATE gyvft_customer_setup_emails SET state='failed' WHERE id=${mail.id}::uuid`;
     try {
       await invitationFailed(mail.id);
@@ -415,11 +432,13 @@ export async function sendOperationsSetupEmail(
     logger.warn("Operations customer setup email needs attention", {
       code: "CUSTOMER_SETUP_EMAIL_PENDING",
       requestId: mail.id,
+      failureCode: failure.code,
     });
     return {
       state: "failed",
-      message:
-        "The customer and requirement are saved. The setup email could not be confirmed. Retry this email; do not create the customer again.",
+      message: failure.message,
+      failure_code: failure.code,
+      reference: mail.id,
     };
   }
 }

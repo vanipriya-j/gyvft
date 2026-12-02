@@ -5,11 +5,13 @@ import { getSql } from "@/lib/database/client";
 import type { Sql } from "postgres";
 import { onboardingReady } from "./onboarding";
 import { AppError } from "@/lib/errors/app-error";
+import { onboardingFilters } from "./onboarding-filters";
 export const onboardingReportInput = z
   .object({
     days: z.union([z.literal(30), z.literal(90), z.literal(0)]).default(30),
     query: z.string().trim().max(120).default(""),
     page: z.number().int().min(0).max(10000).default(0),
+    filter: z.enum(onboardingFilters).default("all"),
   })
   .strict();
 export async function onboardingReport(raw: unknown) {
@@ -72,12 +74,24 @@ export async function onboardingReport(raw: unknown) {
       if (r.bounced) totals.bounced++;
     }
     // Filter/paginate the private detail independently of cohort totals.
-    const filtered = rows.filter(
-      (r) =>
-        !input.query ||
-        String(r.email).toLowerCase().includes(input.query.toLowerCase()) ||
-        String(r.name).toLowerCase().includes(input.query.toLowerCase()),
-    );
+    const filtered = rows.filter((r) => {
+      const matches = {
+        all: true,
+        invited: !!r.invited,
+        delivered: !!r.delivered,
+        opened: !!r.opened,
+        clicked: !!r.clicked,
+        activated: !!r.invited && !!r.ready_at,
+        signedIn: !!r.invited && !!r.first_login_at,
+        acted: !!r.invited && !!r.first_action_at,
+      };
+      return (
+        matches[input.filter] &&
+        (!input.query ||
+          String(r.email).toLowerCase().includes(input.query.toLowerCase()) ||
+          String(r.name).toLowerCase().includes(input.query.toLowerCase()))
+      );
+    });
     const result = filtered
       .slice(input.page * 25, input.page * 25 + 25)
       .map((r) => ({

@@ -19,8 +19,11 @@ export function whatsAppPhoneNumber(phone: string) {
         "Enter a valid mobile number, or leave it blank to choose a contact in WhatsApp.",
       );
     number = raw.replace(/\D/g, "");
+    const international = raw.startsWith("+") || number.startsWith("00");
     if (number.startsWith("00")) number = number.slice(2);
-    if (!raw.startsWith("+") && number.length === 10) number = "91" + number;
+    if (!international && /^0[6-9]\d{9}$/.test(number))
+      number = number.slice(1);
+    if (!international && number.length === 10) number = "91" + number;
     if (!/^[1-9]\d{7,14}$/.test(number))
       throw Error(
         "Use 10 digits for India, or include the country code for an international number.",

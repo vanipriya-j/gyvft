@@ -682,6 +682,54 @@ describe.skipIf(!uri)(
       );
       expect(await snapshot()).toBe(before);
     });
+    it("accepts a matching surname initial and Indian trunk prefix without borrowing another customer's contact", async () => {
+      const base = {
+        __typename: "Customer",
+        id: wa,
+        displayName: "Alice Example",
+        amountSpent: { amount: "100.00", currencyCode: "INR" },
+        numberOfOrders: "1",
+        defaultPhoneNumber: null,
+      };
+      for (const lastName of ["Example", "E."]) {
+        state.shop.mockResolvedValue({
+          nodes: [
+            {
+              ...base,
+              defaultAddress: {
+                firstName: "Alice",
+                lastName,
+                phone: "09876543210",
+                countryCodeV2: "IN",
+              },
+            },
+          ],
+        });
+        expect((await operationsCustomerPurchases([a]))[a].phone).toBe(
+          "+919876543210",
+        );
+      }
+      for (const [firstName, lastName] of [
+        ["Alice", "Elsewhere"],
+        ["A.", "Example"],
+        ["Bob", "E."],
+      ]) {
+        state.shop.mockResolvedValue({
+          nodes: [
+            {
+              ...base,
+              defaultAddress: {
+                firstName,
+                lastName,
+                phone: "09876543210",
+                countryCodeV2: "IN",
+              },
+            },
+          ],
+        });
+        expect((await operationsCustomerPurchases([a]))[a].phone).toBeNull();
+      }
+    });
     it("does not substitute another recipient's address phone or infer India for foreign addresses", async () => {
       const node = {
         __typename: "Customer",

@@ -34,6 +34,14 @@ it("opens a correctly encoded draft with an Indian or international number, or t
   expect(local.searchParams.get("phone")).toBe("919876543210");
   expect(local.searchParams.get("text")).toBe(text);
   expect(
+    new URL(whatsAppDraftUrl(text, "09876543210")).searchParams.get("phone"),
+  ).toBe("919876543210");
+  expect(
+    new URL(whatsAppDraftUrl(text, "0091 9876543210")).searchParams.get(
+      "phone",
+    ),
+  ).toBe("919876543210");
+  expect(
     new URL(whatsAppDraftUrl(text, "+44 7700 900123")).searchParams.get(
       "phone",
     ),

@@ -18,6 +18,97 @@ const customer = {
   reward_target: null,
 };
 for (const width of [390, 1440]) {
+  test(`a failed email keeps all contact actions inline and retries the same invitation at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 950 });
+    const sends: Record<string, unknown>[] = [];
+    await page.route("**/api/operations/requests", (route) => {
+      const d = route.request().postDataJSON();
+      return route.fulfill({
+        json:
+          d.op === "customer_accounts"
+            ? {
+                ok: true,
+                customers: [
+                  {
+                    ...customer,
+                    setup_email_state: sends.length ? "failed" : null,
+                    setup_email_request_id: sends[0]?.request_id,
+                  },
+                ],
+                hasMore: false,
+                rewardsInstalled: true,
+              }
+            : d.op === "customer_purchases"
+              ? { ok: true, purchases: {} }
+              : { ok: true, requests: [] },
+      });
+    });
+    await page.route("**/api/operations/intake", (route) => {
+      const d = route.request().postDataJSON();
+      sends.push(d);
+      return route.fulfill({
+        json:
+          sends.length === 1
+            ? {
+                ok: true,
+                state: "failed",
+                message:
+                  "Resend’s daily sending allowance has been reached. Retry after the allowance resets.",
+                failure_code: "EMAIL_DAILY_QUOTA",
+                reference: d.request_id,
+              }
+            : {
+                ok: true,
+                state: "sent",
+                message: "Setup email accepted by provider.",
+              },
+      });
+    });
+    await page.goto("/operations/customers");
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-outreach-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    await page
+      .getByRole("button", { name: "Send setup email", exact: true })
+      .click();
+    const error = page.locator("details.ops-contact-status");
+    await expect(error).toBeVisible();
+    const controls = [
+      page.getByRole("button", { name: "WhatsApp introduction", exact: true }),
+      page.getByRole("button", { name: "Send setup email", exact: true }),
+      page.getByRole("button", { name: "WhatsApp signup", exact: true }),
+    ];
+    const boxes = await Promise.all(
+      controls.map((control) => control.boundingBox()),
+    );
+    expect(
+      Math.max(...boxes.map((b) => b!.y)) - Math.min(...boxes.map((b) => b!.y)),
+    ).toBeLessThan(3);
+    expect((await error.boundingBox())!.y).toBeGreaterThan(
+      boxes[2]!.y + boxes[2]!.height,
+    );
+    await error.locator("summary").click();
+    await expect(error).toContainText("daily sending allowance");
+    await expect(error).toContainText("EMAIL_DAILY_QUOTA");
+    await page.screenshot({ path: `/tmp/gyvft-email-failure-${width}.png` });
+    await page.reload();
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-outreach-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    await page
+      .getByRole("button", { name: "Send setup email", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Setup email accepted", exact: true }),
+    ).toBeDisabled();
+    expect(sends).toHaveLength(2);
+    expect(sends[0]).toEqual(sends[1]);
+    await expect(error).toHaveCount(0);
+  });
   test(`two separate WhatsApp messages can be reviewed and handed off at ${width}px`, async ({
     page,
   }) => {

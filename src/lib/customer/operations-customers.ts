@@ -89,6 +89,7 @@ export async function operationsCustomerAccounts(
           verified_paid_paise: Number(row.verified_paid_paise),
           setup_pending: !!account?.setup_pending,
           setup_email_state: account?.setup_email_state || null,
+          setup_email_request_id: account?.setup_email_request_id || null,
           setup_email_sent_at: account?.setup_email_sent_at
             ? new Date(account.setup_email_sent_at).toISOString()
             : null,
@@ -157,7 +158,23 @@ function customerPhone(node: PurchaseNode | undefined) {
   const addressName = normalName(
     [address?.firstName, address?.lastName].filter(Boolean).join(" "),
   );
-  if (!customerName || customerName !== addressName) return "";
+  const customerParts = customerName.split(" "),
+    addressParts = addressName.split(" ");
+  const initialMatch =
+    customerParts.length >= 2 &&
+    customerParts.length === addressParts.length &&
+    customerParts[0].length > 1 &&
+    customerParts[0] === addressParts[0] &&
+    customerParts
+      .slice(1)
+      .every(
+        (part, i) =>
+          part === addressParts[i + 1] ||
+          ((part.length === 1 || addressParts[i + 1].length === 1) &&
+            part[0] === addressParts[i + 1][0]),
+      );
+  if (!customerName || (customerName !== addressName && !initialMatch))
+    return "";
   const phone = address?.phone?.trim() || "";
   // Only infer India's country code for an address explicitly in India.
   if (phone && address?.countryCodeV2 !== "IN" && !/^(?:\+|00)/.test(phone))

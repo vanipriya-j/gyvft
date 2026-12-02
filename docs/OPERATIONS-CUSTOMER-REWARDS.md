@@ -70,6 +70,12 @@ Manual-adjustment fixture tests additionally cover no-write previews, exact repl
 
 ## WhatsApp recipients
 
+Own-name address fallback also recognises a surname initial when the full first name and remaining initials match. A domestic Indian mobile prefix such as `09876543210` becomes `+919876543210`; explicit international prefixes remain intact. A different full surname, different first name or ambiguous record still requires manual selection.
+
+If a setup email fails, **Email not confirmed** opens the failure category and support reference below the full button row. Temporary transport failures receive one bounded retry with the same body and idempotency key. Quota/credential rejections need their stated action. A failed or in-flight invitation keeps its request ID across table/profile refresh, so Retry continues that invitation. These controls do not create another customer account.
+
+Recovery/filter verification: production build/typecheck and focused lint passed; 418 unit checks and 53 disposable database checks passed (62 existing skips), plus 23 browser checks. Coverage includes domestic-zero and surname-initial contact formats, quota versus transient errors, identical retry bodies/IDs across refresh, error placement below the full action row, all eight onboarding filters, search, pagination and keyboard/pressed-state feedback. The three reported contact formats were checked read-only against the actual formatter. The historical production send failure was not replayed; its original provider cause remains unverified.
+
 Pending-account rows show all three contact actions in the suggested order **WhatsApp Intro → Email → WhatsApp Signup**. They remain available independently so operators can record earlier outreach or handle a different order. Email uses the existing setup-invitation action and shows a tick when accepted by the email provider. It does not claim delivery.
 
 For either WhatsApp message, review/open the draft, send it in WhatsApp, then choose **I’ve sent it** in the GYVFT preview. You can also use this action for a message sent earlier. Only that explicit confirmation saves a tick; opening a chat never does. Hover the ticked button for the recorded time in India time. These are Operations confirmations, not WhatsApp delivery/read receipts. Marks persist in the existing private customer event stream; retries do not duplicate them. No message text, phone number or new storage migration is involved.

@@ -40,6 +40,7 @@ export function CustomerSetupEmail({
   onAccepted,
   alreadyAccepted = false,
   acceptedAt,
+  retryRequestId,
 }: {
   accountId: string;
   post: IntakePost;
@@ -47,20 +48,30 @@ export function CustomerSetupEmail({
   onAccepted?: () => void;
   alreadyAccepted?: boolean;
   acceptedAt?: string | null;
+  retryRequestId?: string | null;
 }) {
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [sent, setSent] = useState(false),
     [expired, setExpired] = useState(false);
-  const key = useRef<string | null>(null),
+  const [mailState, setMailState] = useState("");
+  const [failure, setFailure] = useState<{
+    code?: string;
+    reference?: string;
+  } | null>(null);
+  const key = useRef<string | null>(retryRequestId || null),
     lock = useRef(false);
   async function send() {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setMessage("");
+    setFailure(null);
+    setMailState("sending");
     if (!key.current || expired) {
-      key.current = crypto.randomUUID();
+      key.current = expired
+        ? crypto.randomUUID()
+        : retryRequestId || crypto.randomUUID();
       setExpired(false);
     }
     try {
@@ -70,6 +81,21 @@ export function CustomerSetupEmail({
         request_id: key.current,
       });
       setMessage(String(result.message));
+      setMailState(String(result.state));
+      setFailure(
+        result.state === "failed"
+          ? {
+              code:
+                typeof result.failure_code === "string"
+                  ? result.failure_code
+                  : undefined,
+              reference:
+                typeof result.reference === "string"
+                  ? result.reference
+                  : undefined,
+            }
+          : null,
+      );
       setSent(result.state === "sent");
       if (result.state === "sent") onAccepted?.();
     } catch (error) {
@@ -78,6 +104,7 @@ export function CustomerSetupEmail({
           ? error.message
           : "The email could not be confirmed. Retry this email.";
       setMessage(text);
+      setMailState("failed");
       setExpired(text.includes("expired"));
     } finally {
       lock.current = false;
@@ -129,7 +156,7 @@ export function CustomerSetupEmail({
               : expired
                 ? "Send a new setup link"
                 : "Send setup email"}
-        {compact && (sent || alreadyAccepted) && (
+        {compact && !busy && (sent || (alreadyAccepted && !message)) && (
           <Check
             size={12}
             className="ops-sent-check"
@@ -138,20 +165,35 @@ export function CustomerSetupEmail({
           />
         )}
       </button>
-      {(!compact || message) && (
-        <p
-          className={
-            compact
-              ? sent
-                ? "sr-only"
-                : "ops-contact-status"
-              : "app-note mt-2 max-w-lg"
-          }
-          role="status"
-        >
-          {message ||
-            "The customer chooses their own password. The invitation is valid for seven days."}
-        </p>
+      {compact && message && !sent ? (
+        <details className="ops-contact-status">
+          <summary>
+            {mailState === "sending" ? "Email sending" : "Email not confirmed"}
+          </summary>
+          <p className="mt-1">{message}</p>
+          {failure?.code && <p className="mt-1">Code: {failure.code}</p>}
+          {failure?.reference && (
+            <p className="mt-1 break-all">
+              Support reference: {failure.reference}
+            </p>
+          )}
+        </details>
+      ) : (
+        (!compact || message) && (
+          <p
+            className={
+              compact
+                ? sent
+                  ? "sr-only"
+                  : "ops-contact-status"
+                : "app-note mt-2 max-w-lg"
+            }
+            role="status"
+          >
+            {message ||
+              "The customer chooses their own password. The invitation is valid for seven days."}
+          </p>
+        )
       )}
     </div>
   );

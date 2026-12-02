@@ -129,7 +129,15 @@ export function CustomerScreen({
           {customer.setup_pending && (
             <div className="ops-person-invite">
               <h3>Account invitation</h3>
-              <CustomerSetupEmail accountId={customer.id} post={intakePost} />
+              <CustomerSetupEmail
+                accountId={customer.id}
+                post={intakePost}
+                retryRequestId={
+                  customer.setup_email_state !== "sent"
+                    ? customer.setup_email_request_id
+                    : undefined
+                }
+              />
             </div>
           )}
         </div>
