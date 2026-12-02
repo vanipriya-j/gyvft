@@ -33,6 +33,19 @@ for (const width of [390, 1440]) {
       }) as typeof window.open;
     });
     const actions: string[] = [];
+    const invitations: Record<string, unknown>[] = [];
+    await page.route("**/api/operations/intake", async (route) => {
+      const d = route.request().postDataJSON();
+      invitations.push(d);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return route.fulfill({
+        json: {
+          ok: true,
+          state: "sent",
+          message: "Setup email accepted by provider.",
+        },
+      });
+    });
     await page.route("**/api/operations/requests", (route) => {
       const d = route.request().postDataJSON();
       actions.push(d.op);
@@ -66,6 +79,25 @@ for (const width of [390, 1440]) {
       .getByLabel("Operator secret", { exact: true })
       .fill("fictional-outreach-operator");
     await page.getByRole("button", { name: "Open customer desk" }).click();
+    const contactButtons = [
+      page.getByRole("button", { name: "WhatsApp introduction", exact: true }),
+      page.getByRole("button", { name: "Send setup email", exact: true }),
+      page.getByRole("button", { name: "WhatsApp signup", exact: true }),
+    ];
+    const boxes = [];
+    for (const contact of contactButtons) {
+      await expect(contact).toBeVisible();
+      boxes.push((await contact.boundingBox())!);
+    }
+    expect(
+      Math.max(...boxes.map((b) => b.y)) - Math.min(...boxes.map((b) => b.y)),
+    ).toBeLessThan(3);
+    expect(boxes[2].x).toBeGreaterThan(boxes[1].x);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    ).toBe(true);
     await page
       .getByRole("button", { name: "WhatsApp introduction", exact: true })
       .click();
@@ -80,6 +112,7 @@ for (const width of [390, 1440]) {
     await dialog
       .getByRole("button", { name: "Open WhatsApp", exact: true })
       .click();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     let url = new URL(
       await page.evaluate(
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
@@ -108,6 +141,7 @@ for (const width of [390, 1440]) {
     await dialog
       .getByRole("button", { name: "Open WhatsApp", exact: true })
       .click();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     url = new URL(
       await page.evaluate(
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
@@ -126,6 +160,7 @@ for (const width of [390, 1440]) {
     await dialog
       .getByRole("button", { name: "Open WhatsApp", exact: true })
       .click();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     url = new URL(
       await page.evaluate(
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
@@ -143,6 +178,23 @@ for (const width of [390, 1440]) {
     expect(actions).not.toContain("send_setup_email");
     expect(actions).not.toContain("recover_welcome_emails");
     expect(actions).not.toContain("email_reports_connect");
+    expect(invitations).toHaveLength(0);
+    await page
+      .getByRole("region", { name: "Customer details", exact: true })
+      .getByRole("button", { name: "Customers", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Send setup email", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Setup email accepted", exact: true }),
+    ).toBeDisabled();
+    expect(invitations).toHaveLength(1);
+    expect(invitations[0]).toMatchObject({
+      op: "send_setup_email",
+      account_id: customer.id,
+    });
+    expect(invitations[0].request_id).toMatch(/^[\da-f-]{36}$/);
     expect(errors).toEqual([]);
   });
   test(`email reporting is connected from Operations without infrastructure steps at ${width}px`, async ({
@@ -311,4 +363,116 @@ test("old onboarding page links into Operations and contains no infrastructure i
   await expect(
     page.getByText("RESEND_WEBHOOK_SECRET", { exact: false }),
   ).toHaveCount(0);
+});
+test("WhatsApp sent ticks require confirmation, survive reload and preserve retry identity", async ({
+  page,
+}) => {
+  const markedAt = "2026-12-02T08:00:00.000Z";
+  let confirmed = false;
+  const attempts: Record<string, unknown>[] = [];
+  await page.addInitScript(() => {
+    window.open = (() => null) as typeof window.open;
+  });
+  await page.route("**/api/operations/requests", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.op === "customer_accounts")
+      return route.fulfill({
+        json: {
+          ok: true,
+          customers: [
+            {
+              ...customer,
+              whatsapp_introduction_sent_at: confirmed ? markedAt : null,
+            },
+          ],
+          rewardsInstalled: true,
+          hasMore: false,
+        },
+      });
+    if (body.op === "customer_purchases")
+      return route.fulfill({
+        json: {
+          ok: true,
+          purchases: {
+            [customer.id]: {
+              state: "confirmed",
+              amountPaise: 10000,
+              currency: "INR",
+              orders: 1,
+              phone: "+919876543210",
+            },
+          },
+        },
+      });
+    if (body.op === "whatsapp_mark_sent") {
+      attempts.push(body);
+      if (attempts.length === 1)
+        return route.fulfill({
+          status: 503,
+          json: {
+            ok: false,
+            message: "The sent mark could not be saved. Try again.",
+          },
+        });
+      confirmed = true;
+      return route.fulfill({
+        json: { ok: true, kind: "introduction", markedAt },
+      });
+    }
+    return route.fulfill({ json: { ok: true, requests: [] } });
+  });
+  async function unlock() {
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-outreach-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+  }
+  await page.goto("/operations/customers");
+  await unlock();
+  const intro = page.getByRole("button", {
+    name: "WhatsApp introduction",
+    exact: true,
+  });
+  await intro.click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("button", { name: "Open WhatsApp", exact: true })
+    .click();
+  expect(attempts).toHaveLength(0);
+  await expect(
+    intro.locator('[data-outreach-sent="introduction"]'),
+  ).toHaveCount(0);
+  await dialog
+    .getByRole("button", { name: "I’ve sent it", exact: true })
+    .click();
+  await expect(dialog.getByRole("alert")).toContainText("could not be saved");
+  await expect(
+    intro.locator('[data-outreach-sent="introduction"]'),
+  ).toHaveCount(0);
+  await dialog
+    .getByRole("button", { name: "I’ve sent it", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    intro.locator('[data-outreach-sent="introduction"]'),
+  ).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]).toEqual(attempts[1]);
+  expect(attempts[1]).toMatchObject({
+    account_id: customer.id,
+    kind: "introduction",
+    confirm: true,
+  });
+  await expect(intro).toHaveAttribute("title", /Marked sent/);
+  await page.reload();
+  await unlock();
+  await expect(
+    intro.locator('[data-outreach-sent="introduction"]'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "WhatsApp signup", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send setup email", exact: true }),
+  ).toBeVisible();
 });

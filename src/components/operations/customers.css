@@ -28,19 +28,19 @@
   font-size: 13px;
 }
 .ops-col-name {
-  width: 30%;
+  width: 26%;
 }
 .ops-col-purchases {
-  width: 19%;
+  width: 18%;
 }
 .ops-col-points {
   width: 10%;
 }
 .ops-col-count {
-  width: 8%;
+  width: 7%;
 }
 .ops-col-contact {
-  width: 25%;
+  width: 32%;
 }
 .ops-customer-table th,
 .ops-customer-table td {
@@ -96,9 +96,40 @@
 }
 .ops-customer-contact {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
   align-items: center;
   white-space: nowrap;
+}
+.ops-customer-email-action {
+  display: contents;
+}
+.ops-sent-check {
+  color: #218c56;
+  flex-shrink: 0;
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--paper);
+  outline: 2px solid var(--paper);
+}
+.ops-contact-button,
+.ops-person-contact .app-button {
+  position: relative;
+}
+.ops-contact-status {
+  flex-basis: 100%;
+  white-space: normal;
+  font-size: 11px;
+  color: var(--action);
+  margin-top: 4px;
+}
+.ops-contact-button:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 .ops-contact-button {
   display: inline-flex;
@@ -222,6 +253,17 @@ th[aria-sort="descending"] .ops-sort-button {
 .ops-person-invite h3 {
   margin-bottom: 12px;
 }
+@media (max-width: 1100px) {
+  .ops-customer-contact .ops-contact-button {
+    flex-direction: column;
+    gap: 2px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 5px 4px;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+}
 @media (max-width: 760px) {
   .ops-page-header-actions {
     flex-wrap: wrap;
@@ -240,13 +282,13 @@ th[aria-sort="descending"] .ops-sort-button {
     display: none;
   }
   .ops-col-name {
-    width: 40%;
+    width: 31%;
   }
   .ops-col-points {
-    width: 17%;
+    width: 16%;
   }
   .ops-col-contact {
-    width: 43%;
+    width: 53%;
   }
   .ops-customer-table th,
   .ops-customer-table td {

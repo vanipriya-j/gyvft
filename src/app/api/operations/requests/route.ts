@@ -40,6 +40,7 @@ import {
 import { getSql } from "@/lib/database/client";
 import { conversionReport } from "@/lib/customer/conversion-report";
 import { onboardingReport } from "@/lib/customer/onboarding-report";
+import { markWhatsAppSent } from "@/lib/customer/operations-outreach";
 import {
   emailReportSettingsStatus,
   connectEmailReports,
@@ -311,6 +312,15 @@ export async function POST(request: Request) {
           key: input.sort,
           direction: input.direction,
         })),
+      });
+    }
+    if (raw.op === "whatsapp_mark_sent") {
+      const { op, ...input } = raw;
+      void op;
+      return reply({
+        ok: true,
+        ...(await markWhatsAppSent(input)),
+        message: "WhatsApp marked as sent by Operations.",
       });
     }
     if (raw.op === "customer_purchases") {

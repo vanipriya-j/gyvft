@@ -36,6 +36,7 @@ import {
 import { POST as rewardsPost } from "@/app/api/operations/rewards/route";
 import { POST as accountsPost } from "@/app/api/operations/requests/route";
 import { demoAccountIds } from "@/lib/customer/demo-accounts";
+import { markWhatsAppSent } from "@/lib/customer/operations-outreach";
 const uri = process.env.TEST_OPERATIONS_REWARDS_DB_URL,
   schema = "ops_rewards_" + randomUUID().replaceAll("-", "");
 let a: string, b: string, c: string;
@@ -50,7 +51,8 @@ const snapshot = async () =>
   (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM gyvft_reward_orders t) AS orders,
   (SELECT jsonb_agg(to_jsonb(t) ORDER BY order_id) FROM gyvft_reward_lots t) AS lots,
   (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM gyvft_reward_ledger t) AS ledger,
-  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM gyvft_reward_coupons t) AS coupons`,
+  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM gyvft_reward_coupons t) AS coupons,
+  (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM gyvft_customer_events t) AS outreach`,
   );
 describe.skipIf(!uri)(
   "read-only Operations customer and rewards reports",
@@ -72,6 +74,7 @@ describe.skipIf(!uri)(
       for (const file of [
         "20261112000000_customer_portal.sql",
         "20261114000001_customer_accounts.sql",
+        "20261114000003_customer_observability.sql",
         "20261124000003_operations_intake.sql",
         "20261125000001_d2c_rewards.sql",
       ])
@@ -421,6 +424,117 @@ describe.skipIf(!uri)(
         ).size,
       ).toBe(54);
       expect(three.hasMore).toBe(false);
+    });
+    it("persists explicit WhatsApp confirmations, retries without duplicates and reports each customer separately", async () => {
+      const input = {
+        account_id: a,
+        kind: "introduction",
+        request_id: randomUUID(),
+        confirm: true,
+      };
+      const first = await markWhatsAppSent(input);
+      expect(first.kind).toBe("introduction");
+      expect(await markWhatsAppSent(input)).toEqual(first);
+      expect(
+        await markWhatsAppSent({ ...input, request_id: randomUUID() }),
+      ).toEqual(first);
+      const events =
+        await sql`SELECT account_id,event_type,metadata FROM gyvft_customer_events`;
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        account_id: a,
+        event_type: "message.sent",
+        metadata: {
+          operation: "operations-whatsapp",
+          code: "WHATSAPP_INTRO_SENT",
+        },
+      });
+      expect(Object.keys(events[0].metadata).sort()).toEqual([
+        "code",
+        "operation",
+      ]);
+      const before = await snapshot();
+      expect(
+        (await operationsCustomerAccounts("Alice", 0)).customers[0],
+      ).toMatchObject({
+        whatsapp_introduction_sent_at: first.markedAt,
+        whatsapp_signup_sent_at: null,
+      });
+      expect(
+        (await operationsCustomerAccounts("Bob", 0)).customers[0]
+          .whatsapp_introduction_sent_at,
+      ).toBeNull();
+      expect(await snapshot()).toBe(before);
+      await expect(
+        markWhatsAppSent({ ...input, kind: "signup" }),
+      ).rejects.toThrow("different sent mark");
+      await expect(
+        markWhatsAppSent({ ...input, account_id: b }),
+      ).rejects.toThrow("different sent mark");
+      expect(await snapshot()).toBe(before);
+    });
+    it("allows both previously sent WhatsApps to be marked without imposing a sending sequence", async () => {
+      const signup = await markWhatsAppSent({
+        account_id: a,
+        kind: "signup",
+        request_id: randomUUID(),
+        confirm: true,
+      });
+      const [one, two] = await Promise.all(
+        [1, 2].map(() =>
+          markWhatsAppSent({
+            account_id: a,
+            kind: "introduction",
+            request_id: randomUUID(),
+            confirm: true,
+          }),
+        ),
+      );
+      expect(one).toEqual(two);
+      expect(await sql`SELECT id FROM gyvft_customer_events`).toHaveLength(2);
+      expect(
+        (await operationsCustomerAccounts("Alice", 0)).customers[0],
+      ).toMatchObject({
+        whatsapp_signup_sent_at: signup.markedAt,
+        whatsapp_introduction_sent_at: one.markedAt,
+      });
+    });
+    it("protects the WhatsApp mark endpoint and requires an explicit valid confirmation", async () => {
+      const input = {
+        op: "whatsapp_mark_sent",
+        account_id: a,
+        kind: "introduction",
+        request_id: randomUUID(),
+        confirm: true,
+      };
+      const request = (body: unknown, secret = "ops-rewards-fixture-only") =>
+        new Request("https://www.gyvft.com/api/operations/requests", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-setup-secret": secret,
+          },
+          body: JSON.stringify(body),
+        });
+      const before = await snapshot();
+      expect((await accountsPost(request(input, "wrong"))).status).toBe(401);
+      expect(
+        (await accountsPost(request({ ...input, confirm: false }))).status,
+      ).toBe(400);
+      expect(
+        (await accountsPost(request({ ...input, kind: "arbitrary" }))).status,
+      ).toBe(400);
+      expect(
+        (await accountsPost(request({ ...input, phone: "must-not-store" })))
+          .status,
+      ).toBe(400);
+      expect(
+        (await accountsPost(request({ ...input, account_id: randomUUID() })))
+          .status,
+      ).toBe(404);
+      expect(await snapshot()).toBe(before);
+      expect((await accountsPost(request(input))).status).toBe(200);
+      expect(await sql`SELECT id FROM gyvft_customer_events`).toHaveLength(1);
     });
     it("reads Shopify lifetime purchase totals separately from GYVFT payments and does not create or sync customers", async () => {
       state.shop.mockResolvedValue({

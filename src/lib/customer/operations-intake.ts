@@ -84,10 +84,12 @@ export async function intakeAccessFor(
       account_id: string;
       setup_pending: boolean;
       setup_email_state: string | null;
+      setup_email_sent_at: string | null;
     }[]
   >`SELECT i.account_id,
     NOT EXISTS(SELECT 1 FROM gyvft_customer_password_resets r WHERE r.account_id=i.account_id AND r.used_at IS NOT NULL) AS setup_pending,
-    (SELECT state FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC LIMIT 1) AS setup_email_state
+    (SELECT state FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC LIMIT 1) AS setup_email_state,
+    (SELECT sent_at FROM gyvft_customer_setup_emails e WHERE e.account_id=i.account_id ORDER BY created_at DESC LIMIT 1) AS setup_email_sent_at
     FROM gyvft_operations_intakes i WHERE i.created_account AND i.account_id=ANY(${accountIds}::uuid[])`;
 }
 export async function intakeCustomers(
