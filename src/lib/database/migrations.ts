@@ -1,4 +1,9 @@
 import {
+  campaignsFile,
+  campaignsChecksum,
+  campaignsPrerequisites,
+} from "./campaigns-activation";
+import {
   rewardAdjustmentsFile,
   rewardAdjustmentsChecksum,
   rewardAdjustmentsPrerequisites,
@@ -53,6 +58,7 @@ const migrationDirectory = path.join(process.cwd(), "supabase", "migrations");
 // Transaction-scoped: safe with connection pooling, shared by web and CLI runners.
 const migrationLock = 714093821;
 export type MigrationScope =
+  | "campaigns"
   | "reward-adjustments"
   | "email-reports"
   | "onboarding"
@@ -102,6 +108,7 @@ export async function migrationFiles(scope: MigrationScope = "all") {
     .filter((file) => /^\d+_[a-zA-Z0-9_-]+\.sql$/.test(file))
     .sort();
   if (scope === "all") return files;
+  if (scope === "campaigns") return [campaignsFile];
   if (scope === "reward-adjustments") return [rewardAdjustmentsFile];
   if (scope === "email-reports") return [emailReportsFile];
   if (scope === "onboarding") return [onboardingFile];
@@ -167,25 +174,27 @@ export async function runPendingMigrations(
     })),
   );
   const prerequisites =
-    scope === "reward-adjustments"
-      ? [...rewardAdjustmentsPrerequisites]
-      : scope === "email-reports"
-        ? [...emailReportsPrerequisites]
-        : scope === "onboarding"
-          ? [...onboardingPrerequisites]
-          : scope === "rewards"
-            ? [...rewardsPrerequisites]
-            : scope === "agent-operations"
-              ? [...agentOperationsPrerequisites]
-              : scope === "shipping"
-                ? (await migrationFiles("customer")).filter(
-                    (id) => id < shippingFile,
-                  )
-                : scope === "option-images" || scope === "agent-proposals"
-                  ? [...optionImagesPrerequisites]
-                  : scope === "operations-intake"
-                    ? [...operationsIntakePrerequisites]
-                    : [];
+    scope === "campaigns"
+      ? [...campaignsPrerequisites]
+      : scope === "reward-adjustments"
+        ? [...rewardAdjustmentsPrerequisites]
+        : scope === "email-reports"
+          ? [...emailReportsPrerequisites]
+          : scope === "onboarding"
+            ? [...onboardingPrerequisites]
+            : scope === "rewards"
+              ? [...rewardsPrerequisites]
+              : scope === "agent-operations"
+                ? [...agentOperationsPrerequisites]
+                : scope === "shipping"
+                  ? (await migrationFiles("customer")).filter(
+                      (id) => id < shippingFile,
+                    )
+                  : scope === "option-images" || scope === "agent-proposals"
+                    ? [...optionImagesPrerequisites]
+                    : scope === "operations-intake"
+                      ? [...operationsIntakePrerequisites]
+                      : [];
   if (
     scope === "agent-operations" &&
     (createHash("sha256").update(migrations[0].contents).digest("hex") !==
@@ -259,6 +268,14 @@ export async function runPendingMigrations(
   )
     throw new MigrationPreconditionError(
       "The points adjustment storage differs from the reviewed version. Nothing was applied.",
+    );
+  if (
+    scope === "campaigns" &&
+    createHash("sha256").update(migrations[0].contents).digest("hex") !==
+      campaignsChecksum
+  )
+    throw new MigrationPreconditionError(
+      "Campaign storage differs from the reviewed version. Nothing was applied.",
     );
   const applied: string[] = [];
   await sql.begin(async (tx) => {

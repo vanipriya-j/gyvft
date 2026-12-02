@@ -1,4 +1,5 @@
 import "server-only";
+import { pendingCampaignBonuses } from "@/lib/campaigns/credits";
 import { isDemoAccount } from "@/lib/customer/demo-accounts";
 import { demoRewardsFor } from "@/lib/customer/demo-rewards";
 import type { CustomerAccount } from "@/lib/customer/session";
@@ -33,6 +34,7 @@ export async function customerRewardView(account: CustomerAccount) {
     enabled: settings.enabled,
     verified: !!identity,
     wallet: identity ? await rewardWallet(String(identity.customer_id)) : null,
+    campaignBonuses: await pendingCampaignBonuses(getSql(), account.id),
   };
 }
 export async function redeemForAccount(

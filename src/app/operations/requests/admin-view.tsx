@@ -32,6 +32,7 @@ import {
 } from "@/components/operations/offline-approval";
 import { RequirementAttachments } from "@/components/customer/requirement-attachments";
 import { RewardsDesk } from "@/components/operations/rewards-desk";
+import { CampaignsDesk } from "@/components/operations/campaigns-desk";
 import { OperationsCustomerTable } from "@/components/operations/customer-table";
 import type { RewardTarget } from "@/lib/rewards/operations-model";
 import { ShippingSettings } from "@/components/operations/shipping-settings";
@@ -179,6 +180,7 @@ export function B2CAdmin({
     | "worklist"
     | "analytics"
     | "rewards"
+    | "campaigns"
     | "customers"
     | "settings";
 }) {
@@ -331,6 +333,27 @@ export function B2CAdmin({
     },
     [],
   );
+  const campaignsPost = useCallback(
+    async (payload: Record<string, unknown>, signal?: AbortSignal) => {
+      const response = await fetch("/api/operations/campaigns", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-setup-secret": secret.current,
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(60000)])
+          : AbortSignal.timeout(60000),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok)
+        throw Error(result.message || "Campaigns unavailable.");
+      return result as Record<string, unknown>;
+    },
+    [],
+  );
   async function refreshIntake() {
     setCustomerRevision((v) => v + 1);
     const data = await post({ op: "directory" });
@@ -421,7 +444,7 @@ export function B2CAdmin({
     setMessage("");
     setBusy(true);
     try {
-      if (next === "analytics" || next === "rewards") {
+      if (next === "analytics" || next === "rewards" || next === "campaigns") {
         setAnalyticsRevision((v) => v + 1);
       } else if (next === "dashboard") {
         const data = await post(
@@ -537,6 +560,7 @@ export function B2CAdmin({
     ["stories", "Feedback & photos"],
     ["analytics", "Analytics & conversions"],
     ["rewards", "Rewards"],
+    ["campaigns", "Campaigns"],
     ["reports", "Reports & health"],
     ["settings", "Settings & connections"],
   ];
@@ -549,6 +573,7 @@ export function B2CAdmin({
     stories: MessageSquareQuote,
     analytics: BarChart3,
     rewards: Gift,
+    campaigns: CalendarDays,
     reports: BarChart3,
     settings: Settings,
   };
@@ -2244,6 +2269,9 @@ export function B2CAdmin({
                 refreshVersion={analyticsRevision}
                 onOpen={(id, nextTab) => void open(id, nextTab)}
               />
+            )}
+            {area === "campaigns" && (
+              <CampaignsDesk key={analyticsRevision} post={campaignsPost} />
             )}
             {area === "reports" && (
               <OperationsPageHeader

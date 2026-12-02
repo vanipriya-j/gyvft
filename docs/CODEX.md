@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Customer campaigns — 2 December 2026
+
+Owner requested a New Year greeting and 50 points for accounts by then, tracked as campaigns. `/operations/campaigns` has inline, pinned storage activation plus audience/email preview and explicit schedule confirmation; New Year 2027 is a prepared recipe, not automatically scheduled by deployment. The due worker freezes active non-demo accounts at the cutoff, gives one audited bonus per account, and retains unconnected entitlements for secure rewards verification/claim. Email batches freeze complete payloads and retry keys, run outside DB transactions, stop before provider idempotency expiry and reuse existing signed delivery/open/click reporting. Daily passes at 09:05/09:20 IST and Operations recovery are bounded. No production migration, enrollment, real points or customer batch was run by Codex. See [campaign operations and limits](CAMPAIGNS.md). A separate New Year morning ChatGPT check is scheduled; it must not create a duplicate campaign if access is unavailable.
+
 ## Branded customer emails — 2 December 2026
 
 The owner approved the three centered, email-safe table layouts with small GYVFT/Aarla logos. New invitations and newly queued welcomes use the shared `customer/email-layout.ts`; the Rewards welcome derives ₹50 per point, ₹1 value, 14-day hold and 365-day expiry from the existing policy. No joining bonus is promised. Existing welcome queue bodies remain immutable. Invitation retries preserve their exact previous body through an encrypted snapshot in the existing tracking row; pre-release attempted invitations retain their previous format. No migration, customer batch or point change accompanies this release. Owner previews were sent via the Aarla Gmail mailbox; those previews do not verify Resend production delivery. The onboarding tile now says “Invitations sent”, with a provider-acceptance tooltip; counts and filtering are unchanged.

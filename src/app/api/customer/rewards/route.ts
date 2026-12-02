@@ -1,4 +1,7 @@
 import { isDemoAccount, demoRewardCommand } from "@/lib/customer/demo-rewards";
+import { claimCampaignPoints } from "@/lib/campaigns/credits";
+import { withTransaction } from "@/lib/database/client";
+import { verifiedRewardCustomer } from "@/lib/rewards/identity";
 import { AppError } from "@/lib/errors/app-error";
 import { z } from "zod";
 import { customerApi, customerJson, customerReply } from "@/lib/customer/api";
@@ -20,6 +23,7 @@ export async function GET(request: Request) {
   );
 }
 const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("claim-campaign") }).strict(),
   z.object({ op: z.literal("demo-reset") }).strict(),
   z
     .object({ op: z.literal("demo-checkout"), intent: z.string().uuid() })
@@ -64,6 +68,14 @@ export async function POST(request: Request) {
         "FORBIDDEN",
         "Sample checkout is available only to demo accounts.",
       );
+    if (input.op === "claim-campaign") {
+      await verifiedRewardCustomer(account);
+      await withTransaction((tx) => claimCampaignPoints(tx, account.id));
+      return customerReply({
+        ok: true,
+        message: "Your available campaign bonuses are now in your rewards.",
+      });
+    }
     if (input.op === "refresh")
       return customerReply({
         ok: true,

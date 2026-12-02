@@ -1,4 +1,5 @@
 import "server-only";
+import { campaignStorageReady } from "@/lib/campaigns/storage";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
@@ -69,17 +70,32 @@ export async function recordEmailSignal(id: string, kind: "open" | "click") {
     await sql`UPDATE gyvft_customer_mail SET opened_at=COALESCE(opened_at,now()) WHERE id=${id}::uuid`;
   else
     await sql`UPDATE gyvft_customer_mail SET clicked_at=COALESCE(clicked_at,now()) WHERE id=${id}::uuid`;
+  if (await campaignStorageReady(sql)) {
+    if (kind === "open")
+      await sql`UPDATE gyvft_campaign_recipients SET opened_at=COALESCE(opened_at,now()) WHERE id=${id}::uuid AND batch_id IS NOT NULL`;
+    else
+      await sql`UPDATE gyvft_campaign_recipients SET clicked_at=COALESCE(clicked_at,now()) WHERE id=${id}::uuid AND batch_id IS NOT NULL`;
+  }
 }
 export async function emailTrackingDestination(id: string) {
   const [mail] =
-    await getSql()`SELECT m.kind,e.token_ciphertext FROM gyvft_customer_mail m LEFT JOIN gyvft_customer_setup_emails e ON e.id=m.id AND e.account_id=m.account_id WHERE m.id=${id}::uuid`;
-  if (!mail) return null;
+    await getSql()`SELECT kind,account_id FROM gyvft_customer_mail WHERE id=${id}::uuid`;
+  if (!mail) {
+    const sql = getSql();
+    if (!(await campaignStorageReady(sql))) return null;
+    const [campaign] =
+      await sql`SELECT id FROM gyvft_campaign_recipients WHERE id=${id}::uuid AND batch_id IS NOT NULL`;
+    return campaign ? "/account/rewards" : null;
+  }
   if (mail.kind === "aarla-welcome") return "/account/rewards";
   if (mail.kind === "gyvft-welcome") return "/account";
-  if (mail.kind !== "invitation" || !mail.token_ciphertext) return null;
+  if (mail.kind !== "invitation") return null;
+  const [invitation] =
+    await getSql()`SELECT token_ciphertext FROM gyvft_customer_setup_emails WHERE id=${id}::uuid AND account_id=${mail.account_id}::uuid`;
+  if (!invitation?.token_ciphertext) return null;
   // The pixel signature cannot be used as the click signature. Only the latter resolves the existing setup link.
   const token = openOperationsValue(
-    String(mail.token_ciphertext),
+    String(invitation.token_ciphertext),
     "gyvft:customer-setup-email:v1",
   );
   const url = new URL("/account/login", "https://www.gyvft.com");

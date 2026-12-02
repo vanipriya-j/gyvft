@@ -1,6 +1,14 @@
 {
   "crons": [
     {
+      "path": "/api/cron/campaigns",
+      "schedule": "35 3 * * *"
+    },
+    {
+      "path": "/api/cron/campaign-recovery",
+      "schedule": "50 3 * * *"
+    },
+    {
       "path": "/api/cron/webhooks",
       "schedule": "0 3 * * *"
     },
