@@ -110,11 +110,11 @@ export async function operationsCustomerAccounts(
   });
 }
 export const CUSTOMER_PURCHASES = `query GYVFTOperationsCustomerPurchases($ids:[ID!]!) {
-  nodes(ids:$ids) { __typename ... on Customer { id amountSpent { amount currencyCode } numberOfOrders defaultPhoneNumber { phoneNumber } } }
+  nodes(ids:$ids) { __typename ... on Customer { id displayName amountSpent { amount currencyCode } numberOfOrders defaultPhoneNumber { phoneNumber } defaultAddress { firstName lastName phone countryCodeV2 } } }
 }`;
 export const CUSTOMER_PURCHASES_EMAIL = `query GYVFTOperationsCustomerPurchasesEmail($query:String!,$after:String) {
   customers(first:100,query:$query,after:$after) { pageInfo { hasNextPage endCursor }
-    nodes { id defaultEmailAddress { emailAddress } amountSpent { amount currencyCode } numberOfOrders defaultPhoneNumber { phoneNumber } } }
+    nodes { id displayName defaultEmailAddress { emailAddress } amountSpent { amount currencyCode } numberOfOrders defaultPhoneNumber { phoneNumber } defaultAddress { firstName lastName phone countryCodeV2 } } }
 }`;
 type PurchaseNode = {
   id: string;
@@ -122,8 +122,36 @@ type PurchaseNode = {
   numberOfOrders: string;
   defaultEmailAddress?: { emailAddress: string } | null;
   defaultPhoneNumber?: { phoneNumber: string } | null;
+  displayName?: string;
+  defaultAddress?: {
+    firstName: string | null;
+    lastName: string | null;
+    phone: string | null;
+    countryCodeV2: string | null;
+  } | null;
   __typename?: string;
 };
+function customerPhone(node: PurchaseNode | undefined) {
+  const primary = node?.defaultPhoneNumber?.phoneNumber?.trim();
+  if (primary) return whatsAppPhoneNumber(primary);
+  const address = node?.defaultAddress;
+  const normalName = (name: string) =>
+    name
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const customerName = normalName(node?.displayName || "");
+  const addressName = normalName(
+    [address?.firstName, address?.lastName].filter(Boolean).join(" "),
+  );
+  if (!customerName || customerName !== addressName) return "";
+  const phone = address?.phone?.trim() || "";
+  // Only infer India's country code for an address explicitly in India.
+  if (phone && address?.countryCodeV2 !== "IN" && !/^(?:\+|00)/.test(phone))
+    return "";
+  return whatsAppPhoneNumber(phone);
+}
 export async function operationsCustomerPurchases(
   accountIds: string[],
 ): Promise<Record<string, PurchaseTotal>> {
@@ -227,15 +255,13 @@ export async function operationsCustomerPurchases(
             },
           ];
         const matched = account.ids.map((id) => nodes.get(id));
-        // Only the customer's primary contact, never a gift recipient's shipping phone.
+        // Prefer the primary contact; an own-name default address can supply a fallback.
         // Conflicting customer records need an operator to choose the correct number.
         const phones = new Set<string>();
         let invalidPhone = false;
         for (const node of matched) {
           try {
-            const phone = whatsAppPhoneNumber(
-              node?.defaultPhoneNumber?.phoneNumber || "",
-            );
+            const phone = customerPhone(node);
             if (phone) phones.add(phone);
           } catch {
             invalidPhone = true;
