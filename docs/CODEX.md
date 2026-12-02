@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## WhatsApp recipient prefill — 2 December 2026
+
+Customer Intro/Signup previews now prefill Aarla's primary customer phone using the existing authenticated purchase lookup, including Purchased sorting and customer details. A late lookup fills an open untouched field; operator edits stay local to that message. Missing, invalid, conflicting or incomplete customer matches leave manual contact selection available. Gift delivery phones are never substituted. Queries remain read-only and outside DB transactions; no new storage, account linking or automated messaging is involved.
+
 ## Public customer help and actionable order reviews — 1 December 2026
 
 Owner requested a customer guide, then flagged an imported paid draft order showing zero eligible spend without a clear review action. Public `/help` is now the searchable customer guide, linked on website/account headers and footers; search stays local and the route is static/no-login. See [maintenance notes](CUSTOMER-HELP.md). Operations source rows now distinguish Awaiting review from a confirmed ₹0 and expose Review order. The guided dialog fetches native facts, displays merchandise/discount/GST arithmetic, accepts a retail/exclude decision and evidence reason, previews without writes and explicitly approves/allocates only that order. It uses existing rewards tables, a signed snapshot and unique receipt; it does not require a new migration or run a bulk opening batch. Other operators' stale previews fail; exact retries do not double credit. Manual adjustment setup is clearly one-time and distinct from an actual adjustment. See [review workflow](ORDER-REWARDS-REVIEW.md). Native inspection was read-only; no production point grants, manual setup or policy change ran. Current rate remains 1 per ₹50 pending the owner's explicit clarification of a ₹1,100 / 11-point example.

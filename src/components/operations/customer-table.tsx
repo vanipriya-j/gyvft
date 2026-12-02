@@ -181,6 +181,7 @@ export function OperationsCustomerTable({
       <CustomerScreen
         customer={current}
         purchase={purchases?.[current.id]}
+        phoneLoading={!purchases && !purchaseError}
         post={post}
         rewardsPost={rewardsPost}
         intakePost={intakePost}
@@ -356,7 +357,12 @@ export function OperationsCustomerTable({
                     )}
                   </td>
                   <td>
-                    <CustomerWhatsApp customer={c} compact />
+                    <CustomerWhatsApp
+                      customer={c}
+                      savedPhone={purchases?.[c.id]?.phone}
+                      phoneLoading={!purchases && !purchaseError}
+                      compact
+                    />
                   </td>
                 </tr>
               );

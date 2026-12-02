@@ -54,6 +54,7 @@ for (const width of [390, 1440]) {
                       amountPaise: null,
                       orders: null,
                       currency: null,
+                      phone: "+919876543210",
                     },
                   },
                 }
@@ -72,7 +73,9 @@ for (const width of [390, 1440]) {
     await expect(
       dialog.getByRole("textbox", { name: "Message", exact: true }),
     ).toHaveValue(/20 Aarla customers/);
-    await dialog.getByLabel("WhatsApp number · optional").fill("9876543210");
+    await expect(
+      dialog.getByLabel("WhatsApp number", { exact: true }),
+    ).toHaveValue("+919876543210");
     await page.screenshot({ path: `/tmp/gyvft-whatsapp-${width}.png` });
     await dialog
       .getByRole("button", { name: "Open WhatsApp", exact: true })
@@ -94,6 +97,9 @@ for (const width of [390, 1440]) {
     await expect(
       dialog.getByRole("textbox", { name: "Message", exact: true }),
     ).not.toHaveValue(/mode=signup/);
+    await expect(
+      dialog.getByLabel("WhatsApp number", { exact: true }),
+    ).toHaveValue("+919876543210");
     await dialog
       .getByRole("button", { name: "Open WhatsApp", exact: true })
       .click();
@@ -102,8 +108,32 @@ for (const width of [390, 1440]) {
         () => (window as unknown as { outreachUrl: string }).outreachUrl,
       ),
     );
-    expect(url.pathname).toBe("/");
+    expect(url.pathname).toBe("/919876543210");
     expect(url.searchParams.get("text")).toContain("seven days");
+    // An operator can override the saved contact for one message; reopening resets it.
+    await page
+      .getByRole("button", { name: "WhatsApp signup", exact: true })
+      .click();
+    await dialog
+      .getByLabel("WhatsApp number", { exact: true })
+      .fill("+44 7700 900123");
+    await dialog
+      .getByRole("button", { name: "Open WhatsApp", exact: true })
+      .click();
+    url = new URL(
+      await page.evaluate(
+        () => (window as unknown as { outreachUrl: string }).outreachUrl,
+      ),
+    );
+    expect(url.pathname).toBe("/447700900123");
+    await page.getByRole("button", { name: "Alice", exact: true }).click();
+    await page
+      .getByRole("button", { name: "WhatsApp introduction", exact: true })
+      .click();
+    await expect(
+      dialog.getByLabel("WhatsApp number", { exact: true }),
+    ).toHaveValue("+919876543210");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     expect(actions).not.toContain("send_setup_email");
     expect(actions).not.toContain("recover_welcome_emails");
     expect(actions).not.toContain("email_reports_connect");
@@ -197,6 +227,71 @@ for (const width of [390, 1440]) {
     });
   });
 }
+for (const edited of [false, true])
+  test(`a late contact lookup ${edited ? "preserves an operator edit" : "fills an open preview"}`, async ({
+    page,
+  }) => {
+    let release: (() => void) | undefined;
+    const lookup = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/operations/requests", async (route) => {
+      const d = route.request().postDataJSON();
+      if (d.op === "customer_accounts")
+        return route.fulfill({
+          json: {
+            ok: true,
+            customers: [customer],
+            hasMore: false,
+            rewardsInstalled: true,
+          },
+        });
+      if (d.op === "customer_purchases") {
+        await lookup;
+        return route.fulfill({
+          json: {
+            ok: true,
+            purchases: {
+              [customer.id]: {
+                state: "confirmed",
+                amountPaise: 50000,
+                orders: 1,
+                currency: "INR",
+                phone: "+919876543210",
+              },
+            },
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, requests: [] } });
+    });
+    await page.goto("/operations/customers");
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("fictional-outreach-operator");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    await page
+      .getByRole("button", { name: "WhatsApp introduction", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByRole("button", { name: "Open WhatsApp", exact: true }),
+    ).toBeDisabled();
+    if (edited)
+      await dialog
+        .getByLabel("WhatsApp number", { exact: true })
+        .fill("+447700900123");
+    release!();
+    await expect(
+      dialog.getByText("Loading the customer’s saved number…"),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByLabel("WhatsApp number", { exact: true }),
+    ).toHaveValue(edited ? "+447700900123" : "+919876543210");
+    await expect(
+      dialog.getByRole("button", { name: "Open WhatsApp", exact: true }),
+    ).toBeEnabled();
+  });
 test("old onboarding page links into Operations and contains no infrastructure instructions", async ({
   page,
 }) => {

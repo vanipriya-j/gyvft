@@ -430,6 +430,7 @@ describe.skipIf(!uri)(
             id: wa,
             amountSpent: { amount: "1234.56", currencyCode: "INR" },
             numberOfOrders: "7",
+            defaultPhoneNumber: { phoneNumber: "+91 98765 43210" },
           },
         ],
       });
@@ -438,6 +439,7 @@ describe.skipIf(!uri)(
         amountPaise: 123456,
         orders: 7,
         currency: "INR",
+        phone: "+919876543210",
       });
       expect(state.shop.mock.calls[0][1]).toEqual({ ids: [wa] });
       expect(state.shop.mock.calls.every(([q]) => q.startsWith("query "))).toBe(
@@ -464,6 +466,7 @@ describe.skipIf(!uri)(
         amountPaise: null,
         orders: null,
         currency: null,
+        phone: null,
       });
       state.shop.mockRejectedValue(Error("fixture provider unavailable"));
       await expect(operationsCustomerPurchases([a])).rejects.toThrow(
@@ -481,12 +484,14 @@ describe.skipIf(!uri)(
             {
               id: "gid://shopify/Customer/3",
               defaultEmailAddress: { emailAddress: "new@example.test" },
+              defaultPhoneNumber: { phoneNumber: "+44 7700 900123" },
               amountSpent: { amount: "250.00", currencyCode: "INR" },
               numberOfOrders: "1",
             },
             {
               id: "gid://shopify/Customer/999",
               defaultEmailAddress: { emailAddress: "other@example.test" },
+              defaultPhoneNumber: { phoneNumber: "+1 202 555 0100" },
               amountSpent: { amount: "9999.00", currencyCode: "INR" },
               numberOfOrders: "9",
             },
@@ -498,7 +503,39 @@ describe.skipIf(!uri)(
         state: "confirmed",
         amountPaise: 25000,
         orders: 1,
+        phone: "+447700900123",
       });
+      expect(await snapshot()).toBe(before);
+    });
+    it("does not select a contact from conflicting, invalid or incomplete customer records", async () => {
+      await sql`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES('gid://shopify/Customer/3','alice@example.test')`;
+      const node = (id: string, phone: string) => ({
+        __typename: "Customer",
+        id,
+        amountSpent: { amount: "10.00", currencyCode: "INR" },
+        numberOfOrders: "1",
+        defaultPhoneNumber: { phoneNumber: phone },
+      });
+      const before = await snapshot();
+      for (const second of [
+        node("gid://shopify/Customer/3", "+44 7700 900123"),
+        node("gid://shopify/Customer/3", "invalid saved contact"),
+        null,
+      ]) {
+        state.shop.mockResolvedValue({
+          nodes: [node(wa, "+919876543210"), second],
+        });
+        expect((await operationsCustomerPurchases([a]))[a].phone).toBeNull();
+      }
+      state.shop.mockResolvedValue({
+        nodes: [
+          node(wa, "+919876543210"),
+          node("gid://shopify/Customer/3", "98765 43210"),
+        ],
+      });
+      expect((await operationsCustomerPurchases([a]))[a].phone).toBe(
+        "+919876543210",
+      );
       expect(await snapshot()).toBe(before);
     });
     it("does not report a partial or mixed-currency purchase sum as a confirmed total", async () => {
