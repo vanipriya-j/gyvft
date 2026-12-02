@@ -1,5 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import {
+  onboardingTiles,
+  type OnboardingFilter,
+} from "@/lib/customer/onboarding-filters";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import type {
   OnboardingReport,
@@ -48,18 +52,20 @@ export function OnboardingTracker({
     [revision, setRevision] = useState(0),
     [recovering, setRecovering] = useState(false),
     [notice, setNotice] = useState("");
+  const [filter, setFilter] = useState<OnboardingFilter>("all");
+  const tableId = useId();
   const [result, setResult] = useState<{
     key: string;
     data?: OnboardingReport;
     error?: string;
   }>({ key: "" });
-  const key = `${days}:${search}:${page}:${revision}:${refreshVersion}`;
+  const key = `${days}:${search}:${page}:${filter}:${revision}:${refreshVersion}`;
   const loading = result.key !== key,
-    data = loading ? undefined : result.data;
+    data = result.data;
   useEffect(() => {
     const controller = new AbortController();
     post(
-      { op: "onboarding_report", days, query: search, page },
+      { op: "onboarding_report", days, query: search, page, filter },
       undefined,
       controller.signal,
     )
@@ -78,7 +84,7 @@ export function OnboardingTracker({
           });
       });
     return () => controller.abort();
-  }, [post, key, days, search, page]);
+  }, [post, key, days, search, page, filter]);
   async function recover() {
     setRecovering(true);
     setNotice("");
@@ -129,7 +135,7 @@ export function OnboardingTracker({
           <RefreshCw size={16} /> Refresh onboarding
         </button>
       </div>
-      {loading ? (
+      {loading && !data ? (
         <p role="status" className="flex items-center gap-2">
           <LoaderCircle size={16} className="animate-spin" />
           Loading onboarding…
@@ -166,20 +172,24 @@ export function OnboardingTracker({
             reconstructed.
           </p>
           <div className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {Object.entries({
-              "Accounts in cohort": data.totals!.prepared,
-              "Invites accepted": data.totals!.invited,
-              "Delivery confirmed": data.totals!.delivered,
-              "Open reported": data.totals!.opened,
-              "Click reported": data.totals!.clicked,
-              "Account set up": data.totals!.activated,
-              "Signed in": data.totals!.signedIn,
-              "Took next step": data.totals!.acted,
-            }).map(([label, n]) => (
-              <div className="app-soft" key={label}>
-                <p className="text-xs text-muted-text">{label}</p>
-                <p className="mt-1 text-2xl">{n}</p>
-              </div>
+            {onboardingTiles.map(({ filter: stage, total, label }) => (
+              <button
+                type="button"
+                className="app-soft onboarding-tile"
+                key={stage}
+                aria-label={label}
+                aria-pressed={filter === stage}
+                aria-controls={tableId}
+                onClick={() => {
+                  setFilter((current) => (current === stage ? "all" : stage));
+                  setPage(0);
+                }}
+              >
+                <span className="block text-xs text-muted-text">{label}</span>
+                <span className="mt-1 block text-2xl">
+                  {data.totals![total]}
+                </span>
+              </button>
             ))}
           </div>
           <p className="mb-4 text-sm">
@@ -208,8 +218,19 @@ export function OnboardingTracker({
             </label>
             <button className="app-button primary">Find customer</button>
           </form>
+          <p className="mb-2 text-xs text-muted-text" role="status">
+            {loading
+              ? "Loading matching customers…"
+              : filter === "all"
+                ? "Showing all accounts"
+                : `Showing: ${onboardingTiles.find((tile) => tile.filter === filter)?.label}`}
+          </p>
           <div className="w-full overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table
+              id={tableId}
+              className="w-full text-left text-sm"
+              aria-busy={loading}
+            >
               <caption className="sr-only">
                 Customer invitation and activation progress
               </caption>
@@ -233,81 +254,97 @@ export function OnboardingTracker({
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r) => {
-                  const messages = r.messages;
-                  const clicked = messages.some(
-                    (m) => m.kind === "invitation" && m.clickedAt,
-                  );
-                  const stage = r.firstActionAt
-                    ? "Started using GYVFT"
-                    : r.firstLoginAt
-                      ? "Signed in · no next step yet"
-                      : r.readyAt
-                        ? "Set up · awaiting first sign-in"
-                        : r.deliveryProblem
-                          ? "Invitation delivery needs attention"
-                          : clicked
-                            ? "Click reported · setup pending"
-                            : r.invited
-                              ? "Invited · setup pending"
-                              : r.invitationFailed
-                                ? "Invitation send needs retry"
-                                : "Ready to invite";
-                  return (
-                    <tr key={r.id}>
-                      <th className="min-w-48 border-b border-border p-3 font-normal">
-                        <span className="font-medium">{r.name || r.email}</span>
-                        <span className="block break-all text-xs text-muted-text">
-                          {r.email}
-                        </span>
-                      </th>
-                      <td className="min-w-52 border-b border-border p-3">
-                        {stage}
-                      </td>
-                      <td className="whitespace-nowrap border-b border-border p-3">
-                        {date(r.readyAt)}
-                      </td>
-                      <td className="whitespace-nowrap border-b border-border p-3">
-                        {date(r.firstLoginAt)}
-                      </td>
-                      <td className="min-w-40 border-b border-border p-3">
-                        {r.firstAction || "—"}
-                        <span className="block text-xs text-muted-text">
-                          {date(r.firstActionAt)}
-                        </span>
-                      </td>
-                      <td className="min-w-64 border-b border-border p-3">
-                        <details>
-                          <summary className="min-h-11 cursor-pointer py-3">
-                            {messages.length} emails · view status
-                          </summary>
-                          {messages.map((m) => (
-                            <div
-                              className="border-t border-border py-3"
-                              key={m.id}
-                            >
-                              <p className="font-medium">
-                                {m.kind === "invitation"
-                                  ? "Account invitation"
-                                  : m.kind === "aarla-welcome"
-                                    ? "Aarla Rewards welcome"
-                                    : "GYVFT welcome"}
-                              </p>
-                              <p>{mailStatus(m)}</p>
-                              <p className="text-xs text-muted-text">
-                                Accepted {date(m.acceptedAt)} · Delivered{" "}
-                                {date(m.deliveredAt)}
-                                <br />
-                                Opened {date(m.openedAt)} · Clicked{" "}
-                                {date(m.clickedAt)}
-                              </p>
-                            </div>
-                          ))}
-                        </details>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="p-3">
+                      Loading matching customers…
+                    </td>
+                  </tr>
+                ) : !data.rows.length ? (
+                  <tr>
+                    <td colSpan={6} className="p-3">
+                      No matching customers.
+                    </td>
+                  </tr>
+                ) : (
+                  data.rows.map((r) => {
+                    const messages = r.messages;
+                    const clicked = messages.some(
+                      (m) => m.kind === "invitation" && m.clickedAt,
+                    );
+                    const stage = r.firstActionAt
+                      ? "Started using GYVFT"
+                      : r.firstLoginAt
+                        ? "Signed in · no next step yet"
+                        : r.readyAt
+                          ? "Set up · awaiting first sign-in"
+                          : r.deliveryProblem
+                            ? "Invitation delivery needs attention"
+                            : clicked
+                              ? "Click reported · setup pending"
+                              : r.invited
+                                ? "Invited · setup pending"
+                                : r.invitationFailed
+                                  ? "Invitation send needs retry"
+                                  : "Ready to invite";
+                    return (
+                      <tr key={r.id}>
+                        <th className="min-w-48 border-b border-border p-3 font-normal">
+                          <span className="font-medium">
+                            {r.name || r.email}
+                          </span>
+                          <span className="block break-all text-xs text-muted-text">
+                            {r.email}
+                          </span>
+                        </th>
+                        <td className="min-w-52 border-b border-border p-3">
+                          {stage}
+                        </td>
+                        <td className="whitespace-nowrap border-b border-border p-3">
+                          {date(r.readyAt)}
+                        </td>
+                        <td className="whitespace-nowrap border-b border-border p-3">
+                          {date(r.firstLoginAt)}
+                        </td>
+                        <td className="min-w-40 border-b border-border p-3">
+                          {r.firstAction || "—"}
+                          <span className="block text-xs text-muted-text">
+                            {date(r.firstActionAt)}
+                          </span>
+                        </td>
+                        <td className="min-w-64 border-b border-border p-3">
+                          <details>
+                            <summary className="min-h-11 cursor-pointer py-3">
+                              {messages.length} emails · view status
+                            </summary>
+                            {messages.map((m) => (
+                              <div
+                                className="border-t border-border py-3"
+                                key={m.id}
+                              >
+                                <p className="font-medium">
+                                  {m.kind === "invitation"
+                                    ? "Account invitation"
+                                    : m.kind === "aarla-welcome"
+                                      ? "Aarla Rewards welcome"
+                                      : "GYVFT welcome"}
+                                </p>
+                                <p>{mailStatus(m)}</p>
+                                <p className="text-xs text-muted-text">
+                                  Accepted {date(m.acceptedAt)} · Delivered{" "}
+                                  {date(m.deliveredAt)}
+                                  <br />
+                                  Opened {date(m.openedAt)} · Clicked{" "}
+                                  {date(m.clickedAt)}
+                                </p>
+                              </div>
+                            ))}
+                          </details>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -317,7 +354,7 @@ export function OnboardingTracker({
           <div className="app-actions mt-4">
             <button
               className="app-button"
-              disabled={!page}
+              disabled={loading || !page}
               onClick={() => setPage((v) => v - 1)}
             >
               Previous customers
@@ -325,7 +362,7 @@ export function OnboardingTracker({
             <span>Page {page + 1}</span>
             <button
               className="app-button"
-              disabled={!data.hasMore}
+              disabled={loading || !data.hasMore}
               onClick={() => setPage((v) => v + 1)}
             >
               Next customers

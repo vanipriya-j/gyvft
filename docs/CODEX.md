@@ -4,6 +4,14 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Outreach contact formats, email recovery and onboarding filters — 2 December 2026
+
+Own-address contact lookup now accepts a matching surname initial only with the same full first name and token count. Indian mobile numbers with a domestic leading zero normalize to +91; foreign local numbers still need an international prefix. Read-only inspection found three affected formats and the actual formatter resolved them without changing Shopify/customer records.
+
+Setup-mail failures now retain safe provider categories and a support reference, distinguish quotas/credentials from temporary failures, and retry a transient transport error once with the exact body/key. The customer row/profile carries the latest invitation ID so a failed/in-flight retry survives refresh. Quota/permission failures do not get an automatic retry. Compact error details sit below all contact buttons. No raw provider message or customer details are echoed.
+
+Onboarding tiles are pressed-state filter buttons with visible selection and keyboard support. Filtering and search apply to the entire cohort before the 25-row page; totals remain cohort-wide. Clicking the selected tile toggles back to all; Accounts in cohort clears the milestone selection. Changing tiles resets pagination and stale responses are aborted. Reads stay read-only; no migration or customer mail batch is involved.
+
 ## Customer contact actions and sent marks — 2 December 2026
 
 Owner requested a setup-email action beside both WhatsApp buttons, then clarified that all actions should stay visible. Pending-account rows show Intro → Email → Signup in that suggested order. WhatsApp previews stay open after handoff and offer “I’ve sent it”, including for messages sent before tracking existed. Opening WhatsApp never marks a message. Explicit marks use the existing private customer event stream (`message.sent`, fixed `operations-whatsapp` metadata codes); primary writes are transactional and retry-safe, rather than fail-open telemetry. Customer reads report saved timestamps without writes. Ticks and hover times persist across refresh/profile navigation; email ticks mean provider acceptance, not delivery. No migration or automatic real message batch is involved.

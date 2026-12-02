@@ -1,6 +1,126 @@
 import { test, expect } from "@playwright/test";
 const account = "f5c9dffe-b63d-4c83-bcf8-93a364d47225";
 for (const width of [390, 1440])
+  test(`onboarding tiles filter, highlight, reset pagination and combine search at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 950 });
+    const requests: Record<string, unknown>[] = [];
+    const row = (name: string) => ({
+      id: name,
+      email: name.toLowerCase() + "@example.test",
+      name,
+      source: null,
+      readyAt: null,
+      firstLoginAt: null,
+      firstActionAt: null,
+      firstAction: null,
+      invited: true,
+      deliveryProblem: false,
+      invitationFailed: false,
+      messages: [],
+    });
+    await page.route("**/api/operations/requests", (route) => {
+      const d = route.request().postDataJSON();
+      requests.push(d);
+      if (d.op !== "onboarding_report")
+        return route.fulfill({ json: { ok: true, requests: [] } });
+      let rows =
+        d.filter === "clicked"
+          ? []
+          : d.filter === "opened"
+            ? [row("Alice")]
+            : d.page === 1
+              ? [row("Bob")]
+              : [row("Alice"), row("Bob")];
+      if (d.query)
+        rows = rows.filter((r) =>
+          r.name.toLowerCase().includes(d.query.toLowerCase()),
+        );
+      return route.fulfill({
+        json: {
+          ok: true,
+          report: {
+            installed: true,
+            webhookConfigured: true,
+            rows,
+            hasMore: (!d.filter || d.filter === "all") && d.page === 0,
+            totals: {
+              prepared: 2,
+              invited: 2,
+              delivered: 1,
+              opened: 1,
+              clicked: 0,
+              activated: 0,
+              signedIn: 0,
+              acted: 0,
+              bounced: 0,
+              selfSignup: 0,
+            },
+          },
+        },
+      });
+    });
+    await page.goto("/operations/analytics");
+    await page
+      .getByLabel("Operator secret", { exact: true })
+      .fill("local-fictional-operator-secret");
+    await page.getByRole("button", { name: "Open customer desk" }).click();
+    const section = page.getByRole("region", {
+      name: "Invitations and onboarding",
+    });
+    const table = section.getByRole("table");
+    const all = section.getByRole("button", {
+      name: "Accounts in cohort",
+      exact: true,
+    });
+    const opened = section.getByRole("button", {
+      name: "Open reported",
+      exact: true,
+    });
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    await section.getByRole("button", { name: "Next customers" }).click();
+    await expect(section).toContainText("Page 2");
+    await opened.click();
+    await expect(opened).toHaveAttribute("aria-pressed", "true");
+    await expect(all).toHaveAttribute("aria-pressed", "false");
+    await expect(table.getByText("Alice", { exact: true })).toBeVisible();
+    await expect(table.getByText("Bob", { exact: true })).toHaveCount(0);
+    await expect(section).toContainText("Page 1");
+    expect(
+      requests.filter((r) => r.op === "onboarding_report").at(-1),
+    ).toMatchObject({ filter: "opened", page: 0 });
+    await expect(opened).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+    await opened.click();
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    await expect(table.getByText("Bob", { exact: true })).toBeVisible();
+    await section
+      .getByRole("button", { name: "Click reported", exact: true })
+      .click();
+    await expect(table).toContainText("No matching customers.");
+    await expect(all).toContainText("2");
+    await all.click();
+    await opened.focus();
+    await page.keyboard.press("Enter");
+    await section.getByLabel("Find invited customer").fill("Bob");
+    await section
+      .getByRole("button", { name: "Find customer", exact: true })
+      .click();
+    await expect(table).toContainText("No matching customers.");
+    expect(
+      requests.filter((r) => r.op === "onboarding_report").at(-1),
+    ).toMatchObject({ filter: "opened", query: "Bob", page: 0 });
+    await page.screenshot({
+      path: `/tmp/gyvft-onboarding-filter-${width}.png`,
+      fullPage: true,
+    });
+    expect(
+      requests.some((r) =>
+        ["send_setup_email", "recover_welcome_emails"].includes(String(r.op)),
+      ),
+    ).toBe(false);
+  });
+for (const width of [390, 1440])
   test(`onboarding drop-off and message status at ${width}px`, async ({
     page,
   }) => {

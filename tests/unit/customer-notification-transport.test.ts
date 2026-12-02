@@ -64,6 +64,38 @@ describe("transactional email transport", () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it("keeps quota and credential rejection distinct from temporary rate limits without exposing provider text", async () => {
+    for (const name of ["daily_quota_exceeded", "monthly_quota_exceeded"]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { name, message: "private customer information" },
+          { status: 429 },
+        ),
+      );
+      await expect(sendNotificationEmail(input)).rejects.toMatchObject({
+        code: "EMAIL_HTTP_429",
+        providerCode: name,
+        retryable: false,
+      });
+    }
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { name: "rate_limit_exceeded", message: "private" },
+        { status: 429 },
+      ),
+    );
+    await expect(sendNotificationEmail(input)).rejects.toMatchObject({
+      retryable: true,
+      providerCode: "rate_limit_exceeded",
+    });
+    fetchMock.mockRejectedValueOnce(
+      new DOMException("private provider data", "TimeoutError"),
+    );
+    await expect(sendNotificationEmail(input)).rejects.toMatchObject({
+      code: "EMAIL_TIMEOUT",
+      retryable: true,
+    });
+  });
 });
 describe("customer recovery cron", () => {
   it("requires the cron secret and keeps recovery independent of Studio", async () => {

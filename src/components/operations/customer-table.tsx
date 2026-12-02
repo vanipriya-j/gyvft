@@ -410,6 +410,11 @@ export function OperationsCustomerTable({
                             compact
                             alreadyAccepted={c.setup_email_state === "sent"}
                             acceptedAt={c.setup_email_sent_at}
+                            retryRequestId={
+                              c.setup_email_state !== "sent"
+                                ? c.setup_email_request_id
+                                : undefined
+                            }
                             onAccepted={() =>
                               setAcceptedInvitations((current) => ({
                                 ...current,

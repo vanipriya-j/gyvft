@@ -9,6 +9,10 @@
 5. When a customer completes setup, the app queues two welcome emails exactly once: Aarla Rewards and GYVFT. New public signups use the same welcome queue. Opening Operations, creating an account through Ops, or applying setup SQL does not send them. Demo accounts are excluded. These emails do not allocate or promise a joining bonus, calculate rewards, mint coupons, or verify/bind a wallet.
 6. Watch Operations → Analytics & conversions → Invitations & onboarding. Use **Welcome email recovery → Retry due welcome emails** for a bounded recovery batch if needed. The dedicated customer-onboarding cron also recovers due welcomes.
 
+## Onboarding tile filters
+
+In **Analytics & conversions → Invitations & onboarding**, each cohort tile filters the customer table and highlights the active milestone. Filtering combines with name/email search across all cohort pages; the tile totals retain their cohort-wide meaning. Click the selected tile again or Accounts in cohort to clear the milestone filter. A zero-count tile shows an empty result, and changing milestones returns to page one. Filtering sends no emails and changes no customer records.
+
 ## 1. WhatsApp: introduction
 
 Hello [Name]! Thank you for all the love and support you’ve shown **Aarla** 💛

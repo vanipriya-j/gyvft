@@ -427,6 +427,10 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
     expect(await sendOperationsSetupEmail(newAccount, id)).toMatchObject({
       state: "failed",
     });
+    expect((await intakeAccessFor([newAccount]))[0]).toMatchObject({
+      setup_email_state: "failed",
+      setup_email_request_id: id,
+    });
     const first = state.send.mock.calls[0][0];
     expect(first.to).toMatch(/@example.test$/);
     const url = new URL(first.text.match(/https:\/\/\S+/)[0]);
@@ -481,6 +485,43 @@ describe.skipIf(!uri)("Operations customer and requirement intake", () => {
         await sql`SELECT password_hash FROM gyvft_customer_accounts WHERE id=${existingId}::uuid`
       )[0].password_hash,
     ).toBe(existingHash);
+  });
+  it("retries a transient send with the same body and records safe guidance for a quota rejection", async () => {
+    const result = await createOperationsIntake(newInput());
+    const id = randomUUID();
+    state.send.mockRejectedValueOnce(
+      Object.assign(new Error("private network detail"), {
+        code: "EMAIL_TIMEOUT",
+        retryable: true,
+      }),
+    );
+    expect(await sendOperationsSetupEmail(result.account_id, id)).toMatchObject(
+      { state: "sent" },
+    );
+    expect(state.send.mock.calls[0][0]).toEqual(state.send.mock.calls[1][0]);
+    expect(state.send).toHaveBeenCalledTimes(2);
+    const another = await createOperationsIntake(newInput());
+    const otherId = randomUUID();
+    state.send.mockClear();
+    state.send.mockRejectedValueOnce(
+      Object.assign(new Error("private customer detail"), {
+        code: "EMAIL_HTTP_429",
+        retryable: false,
+        providerCode: "daily_quota_exceeded",
+      }),
+    );
+    const failure = await sendOperationsSetupEmail(another.account_id, otherId);
+    expect(failure).toMatchObject({
+      state: "failed",
+      failure_code: "EMAIL_DAILY_QUOTA",
+      reference: otherId,
+    });
+    expect(JSON.stringify(failure)).not.toContain("private customer detail");
+    expect(state.send).toHaveBeenCalledTimes(1);
+    expect(
+      await sendOperationsSetupEmail(another.account_id, otherId),
+    ).toMatchObject({ state: "sent" });
+    expect(state.send.mock.calls[0][0]).toEqual(state.send.mock.calls[1][0]);
   });
   it("does not send expired setup links or resend a used link after failed delivery", async () => {
     const account = await createOperationsIntake({

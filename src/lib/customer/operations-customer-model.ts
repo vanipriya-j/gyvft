@@ -25,6 +25,7 @@ export type OperationsCustomerRow = {
   setup_pending: boolean;
   setup_email_state: string | null;
   setup_email_sent_at?: string | null;
+  setup_email_request_id?: string | null;
   whatsapp_introduction_sent_at?: string | null;
   whatsapp_signup_sent_at?: string | null;
   wallets: number;

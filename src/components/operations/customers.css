@@ -121,6 +121,7 @@
   position: relative;
 }
 .ops-contact-status {
+  order: 10;
   flex-basis: 100%;
   white-space: normal;
   font-size: 11px;

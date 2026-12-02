@@ -30,6 +30,7 @@ import {
 import { saveCustomerMailEvent } from "@/lib/customer/mail-events";
 import { onboardingReport } from "@/lib/customer/onboarding-report";
 import { customerWelcomeEmail } from "@/lib/customer/welcome-email";
+import { onboardingTiles } from "@/lib/customer/onboarding-filters";
 const uri = process.env.TEST_ONBOARDING_DB_URL;
 const schema = "onboarding_" + randomUUID().replaceAll("-", "");
 const a = randomUUID(),
@@ -246,6 +247,70 @@ describe.skipIf(!uri)("Customer onboarding and tracked mail", () => {
     expect((await onboardingReport({ query: "no-match" })).rows).toHaveLength(
       0,
     );
+  });
+  it("filters every milestone consistently with cohort totals and combines search without writes", async () => {
+    const before = JSON.stringify(
+      await sql`SELECT * FROM gyvft_customer_mail ORDER BY id`,
+    );
+    const all = await onboardingReport({});
+    for (const tile of onboardingTiles) {
+      const report = await onboardingReport({ filter: tile.filter });
+      expect(report.totals).toEqual(all.totals);
+      expect(report.rows).toHaveLength(all.totals![tile.total]);
+      expect(
+        (
+          await onboardingReport({
+            filter: tile.filter,
+            query: "no-such-person",
+          })
+        ).rows,
+      ).toHaveLength(0);
+    }
+    await expect(onboardingReport({ filter: "invalid" })).rejects.toThrow();
+    expect(
+      JSON.stringify(await sql`SELECT * FROM gyvft_customer_mail ORDER BY id`),
+    ).toBe(before);
+  });
+  it("applies the milestone and search before pagination across the full cohort", async () => {
+    const inserted =
+      await sql`INSERT INTO gyvft_customer_accounts(id,email) SELECT gen_random_uuid(),'tile-pagination-'||n||'@example.test' FROM generate_series(1,31) n RETURNING id,email`;
+    try {
+      for (const row of inserted)
+        await sql`INSERT INTO gyvft_customer_mail(account_id,recipient,kind,subject,state,accepted_at,delivered_at,opened_at) VALUES(${row.id}::uuid,${row.email},'invitation','Fictional pagination fixture','accepted',now(),now(),now())`;
+      const first = await onboardingReport({
+        filter: "opened",
+        query: "tile-pagination-",
+        page: 0,
+      });
+      const second = await onboardingReport({
+        filter: "opened",
+        query: "tile-pagination-",
+        page: 1,
+      });
+      expect(first.rows).toHaveLength(25);
+      expect(second.rows).toHaveLength(6);
+      expect(first.hasMore).toBe(true);
+      expect(second.hasMore).toBe(false);
+      expect(
+        new Set([...first.rows, ...second.rows].map((r) => r.id)).size,
+      ).toBe(31);
+      const empty = await onboardingReport({
+        filter: "clicked",
+        query: "tile-pagination-",
+      });
+      expect(empty.rows).toHaveLength(0);
+      expect(empty.totals).toEqual(first.totals);
+      expect(
+        (
+          await onboardingReport({
+            filter: "opened",
+            query: "tile-pagination-31@",
+          })
+        ).rows,
+      ).toHaveLength(1);
+    } finally {
+      await sql`UPDATE gyvft_customer_accounts SET is_active=false WHERE id=ANY(${inserted.map((r) => r.id)}::uuid[])`;
+    }
   });
   it("does not resend after a bounce or outside the provider deduplication window", async () => {
     const [m] =
