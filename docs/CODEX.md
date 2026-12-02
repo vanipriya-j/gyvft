@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## WhatsApp emoji handoff — 2 December 2026
+
+An external read-only reproduction confirmed that `wa.me` rewrites emoji in the redirect to U+FFFD. Customer messages now open `https://api.whatsapp.com/send` directly, with a validated phone query when present and a once-encoded UTF-8 text query using `%20` spaces. The direct landing page's Web handoff preserved the complete fictional message. Templates, editable previews, own-address phone fallback and manual sending remain unchanged. Regression checks include emoji, joined/skin-tone sequences, Tamil, accents, newlines and URL punctuation. Existing corrupted WhatsApp drafts need reopening from a fresh Operations preview; this does not resend messages.
+
 ## WhatsApp recipient prefill — 2 December 2026
 
 Customer Intro/Signup previews now prefill Aarla's customer phone using the existing authenticated purchase lookup, including Purchased sorting and customer details. Prefer the primary phone; when empty, an own-name default address supplies a fallback. Address names must match the Shopify customer name after case/spacing/punctuation normalization. Infer +91 only for an Indian address; foreign address fallbacks require an explicit international prefix. A late lookup fills an open untouched field; operator edits stay local to that message. Missing, invalid, conflicting or incomplete customer matches leave manual contact selection available. Other recipients' address phones are not substituted. Queries remain read-only and outside DB transactions; no new storage, account linking or automated messaging is involved.

@@ -29,7 +29,8 @@ export function whatsAppPhoneNumber(phone: string) {
   return number;
 }
 export function whatsAppDraftUrl(message: string, phone: string) {
-  const url = new URL("https://wa.me/" + whatsAppPhoneNumber(phone));
-  url.searchParams.set("text", message);
-  return url.href;
+  const number = whatsAppPhoneNumber(phone);
+  // wa.me's redirect replaces Unicode emoji with U+FFFD. Go directly to send,
+  // using percent-encoded UTF-8 (including %20 spaces) for app handoffs.
+  return `https://api.whatsapp.com/send?${number ? `phone=${number}&` : ""}text=${encodeURIComponent(message)}`;
 }
