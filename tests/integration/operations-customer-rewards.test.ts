@@ -538,6 +538,87 @@ describe.skipIf(!uri)(
       );
       expect(await snapshot()).toBe(before);
     });
+    it("uses an own-name default-address phone when the primary phone is empty", async () => {
+      const node = {
+        __typename: "Customer",
+        id: wa,
+        displayName: "Alice Example",
+        amountSpent: { amount: "1234.56", currencyCode: "INR" },
+        numberOfOrders: "7",
+        defaultPhoneNumber: null,
+        defaultAddress: {
+          firstName: " Alice ",
+          lastName: "EXAMPLE",
+          phone: "98765 43210",
+          countryCodeV2: "IN",
+        },
+      };
+      const before = await snapshot();
+      state.shop.mockResolvedValue({ nodes: [node] });
+      expect((await operationsCustomerPurchases([a]))[a].phone).toBe(
+        "+919876543210",
+      );
+      state.shop.mockResolvedValue({
+        nodes: [
+          { ...node, defaultPhoneNumber: { phoneNumber: "+44 7700 900123" } },
+        ],
+      });
+      expect((await operationsCustomerPurchases([a]))[a].phone).toBe(
+        "+447700900123",
+      );
+      expect(await snapshot()).toBe(before);
+    });
+    it("does not substitute another recipient's address phone or infer India for foreign addresses", async () => {
+      const node = {
+        __typename: "Customer",
+        id: wa,
+        displayName: "Alice Example",
+        amountSpent: { amount: "100.00", currencyCode: "INR" },
+        numberOfOrders: "1",
+        defaultPhoneNumber: null,
+      };
+      for (const address of [
+        {
+          firstName: "Bob",
+          lastName: "Example",
+          phone: "9876543210",
+          countryCodeV2: "IN",
+        },
+        {
+          firstName: null,
+          lastName: null,
+          phone: "9876543210",
+          countryCodeV2: "IN",
+        },
+        {
+          firstName: "Alice",
+          lastName: "Example",
+          phone: "7700900123",
+          countryCodeV2: "GB",
+        },
+      ]) {
+        state.shop.mockResolvedValue({
+          nodes: [{ ...node, defaultAddress: address }],
+        });
+        expect((await operationsCustomerPurchases([a]))[a].phone).toBeNull();
+      }
+      state.shop.mockResolvedValue({
+        nodes: [
+          {
+            ...node,
+            defaultAddress: {
+              firstName: "Alice",
+              lastName: "Example",
+              phone: "+44 7700 900123",
+              countryCodeV2: "GB",
+            },
+          },
+        ],
+      });
+      expect((await operationsCustomerPurchases([a]))[a].phone).toBe(
+        "+447700900123",
+      );
+    });
     it("does not report a partial or mixed-currency purchase sum as a confirmed total", async () => {
       await sql`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES('gid://shopify/Customer/3','alice@example.test')`;
       state.shop.mockResolvedValue({
