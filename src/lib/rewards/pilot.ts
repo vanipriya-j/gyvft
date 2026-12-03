@@ -21,6 +21,7 @@ import {
   reconcileEarnings,
   rewardConflict,
   rewardSettings,
+  walletTotals,
   type Settings,
 } from "./store";
 import {
@@ -118,6 +119,7 @@ async function stageAndPreview(
   customer: PilotCustomer,
   raw: RawRewardOrder[],
   settings: Settings,
+  zeroAccountId?: string,
 ) {
   const [current] =
     await tx`SELECT * FROM gyvft_reward_settings WHERE id=true FOR UPDATE`;
@@ -139,6 +141,10 @@ async function stageAndPreview(
   )
     throw rewardConflict(
       "This email belongs to an inactive or demo account. Nothing was saved.",
+    );
+  if (zeroAccountId && account?.id !== zeroAccountId)
+    throw rewardConflict(
+      "This repair requires the same existing active customer account. No account was created.",
     );
   if (account?.native_id && account.native_id !== customer.shopifyCustomerId)
     throw rewardConflict(
@@ -162,6 +168,16 @@ async function stageAndPreview(
     );
   await tx`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES(${customer.shopifyCustomerId},${customer.email}) ON CONFLICT(customer_id) DO NOTHING`;
   await lockWallet(tx, customer.shopifyCustomerId);
+  const zeroLots = zeroAccountId
+    ? await tx`SELECT order_id,earned,spent,held,expired,to_jsonb(l)->>'removed' AS removed,available_at,expires_at FROM gyvft_reward_lots l WHERE customer_id=${customer.shopifyCustomerId} ORDER BY order_id`
+    : null;
+  if (
+    zeroAccountId &&
+    (await walletTotals(tx, customer.shopifyCustomerId)).available !== 0
+  )
+    throw rewardConflict(
+      "This customer no longer has a zero available balance. Refresh the repair list.",
+    );
   const reviews: { id: string; reason: string }[] = [];
   let excluded = 0;
   for (const order of raw) {
@@ -180,7 +196,12 @@ async function stageAndPreview(
       throw rewardConflict(
         "An existing credited order changed. Reconcile it in Operations Rewards before this test; existing credits were preserved.",
       );
-    if (classified.classification === "review")
+    if (
+      classified.classification === "review" &&
+      (!prior?.reviewed_version ||
+        new Date(prior.reviewed_version).getTime() !==
+          new Date(fact.updatedAt).getTime())
+    )
       reviews.push({ id: fact.id, reason: classified.reason });
     if (classified.classification === "excluded") excluded++;
     await tx`INSERT INTO gyvft_reward_orders(id,customer_id,email,created_at,paid_at,updated_at,classification,reason,eligible_paise,codes,snapshot_hash,is_historical,authorised)
@@ -199,8 +220,9 @@ async function stageAndPreview(
     .reduce((sum, r) => sum + Number(r.basis), 0);
   const totalBasis = snapshot.rows.reduce((sum, r) => sum + Number(r.basis), 0);
   // Version/identity and live order facts are bound to the review, including excluded orders.
-  const hash = fingerprint({
+  let hash = fingerprint({
     version: "customer-pilot-all-products-v2",
+    ...(zeroAccountId ? { zeroAccountId, zeroLots } : {}),
     customer,
     settings: {
       scope: ALL_REWARD_PRODUCTS,
@@ -212,6 +234,67 @@ async function stageAndPreview(
     facts: raw.map(rewardOrderFact).sort((a, b) => a.id.localeCompare(b.id)),
     snapshot: snapshot.hash,
   });
+  let repair: PilotPreview["repair"];
+  if (zeroAccountId) {
+    await authoriseAndReconcile(
+      tx,
+      customer.shopifyCustomerId,
+      snapshot.candidates.map((o) => String(o.id)),
+    );
+    const balance = await walletTotals(tx, customer.shopifyCustomerId);
+    const pending =
+      wholePoints(totalBasis).points - wholePoints(matureBasis).points;
+    const reasons: string[] = [];
+    if (reviews.length)
+      reasons.push(
+        `${reviews.length} orders still need retail, refund or evidence review.`,
+      );
+    if (pending)
+      reasons.push(
+        `${pending} points are pending under the 14-day payment hold.`,
+      );
+    if (excluded)
+      reasons.push(
+        `${excluded} orders are excluded under the existing rewards policy.`,
+      );
+    if (balance.spent)
+      reasons.push(`${balance.spent} points have already been used.`);
+    if (balance.reserved)
+      reasons.push(`${balance.reserved} points are reserved for checkout.`);
+    const expired = (zeroLots || []).reduce((n, l) => n + Number(l.expired), 0);
+    const removed = (zeroLots || []).reduce(
+      (n, l) => n + Number(l.removed || 0),
+      0,
+    );
+    if (expired) reasons.push(`${expired} points have expired.`);
+    if (removed)
+      reasons.push("Existing manual point deductions are preserved.");
+    if (balance.debt)
+      reasons.push(`${balance.debt} points of existing debt remain.`);
+    if (!raw.length)
+      reasons.push("No Aarla orders were found for this customer.");
+    else if (
+      !balance.available &&
+      !pending &&
+      !reviews.length &&
+      !balance.spent &&
+      !balance.reserved &&
+      !expired &&
+      !removed &&
+      !balance.debt
+    )
+      reasons.push(
+        "No whole points are due from eligible merchandise; fractions carry forward at ₹50 per point.",
+      );
+    repair = {
+      accountId: zeroAccountId,
+      available: balance.available,
+      pending,
+      actionable: snapshot.candidates.length > 0 || balance.available > 0,
+      reasons,
+    };
+    hash = fingerprint({ before: hash, repair });
+  }
   return {
     snapshot,
     account,
@@ -220,7 +303,8 @@ async function stageAndPreview(
       customer,
       account: account ? "preserve" : "create",
       orders: raw.length,
-      points: snapshot.points,
+      points: repair ? repair.available : snapshot.points,
+      ...(repair ? { repair } : {}),
       pendingPoints:
         wholePoints(totalBasis).points - wholePoints(matureBasis).points,
       review: reviews,
@@ -230,6 +314,15 @@ async function stageAndPreview(
   };
 }
 
+async function authoriseAndReconcile(
+  tx: Sql,
+  customerId: string,
+  orderIds: string[],
+) {
+  await tx`UPDATE gyvft_reward_orders SET authorised=true,authorised_at=now() WHERE id=ANY(${orderIds}::text[]) AND customer_id=${customerId} AND NOT authorised`;
+  await reconcileEarnings(tx, customerId);
+}
+
 class RolledBackPreview extends Error {
   constructor(readonly result: PilotPreview) {
     super("Preview rolled back");
@@ -237,6 +330,7 @@ class RolledBackPreview extends Error {
 }
 export async function previewPilotCustomer(
   input: unknown,
+  zeroAccountId?: string,
 ): Promise<PilotPreview> {
   const customer = pilotCustomerSchema.parse(input);
   await pilotStatus();
@@ -244,7 +338,13 @@ export async function previewPilotCustomer(
   const orders = await fetchCustomerOrders(customer);
   try {
     await withTransaction(async (tx) => {
-      const check = await stageAndPreview(tx, customer, orders, settings);
+      const check = await stageAndPreview(
+        tx,
+        customer,
+        orders,
+        settings,
+        zeroAccountId,
+      );
       throw new RolledBackPreview({
         ...check.preview,
         id: randomUUID(),
@@ -262,20 +362,35 @@ export async function applyPilotCustomer(
   input: unknown,
   id: string,
   expected: string,
+  zeroAccountId?: string,
 ) {
   const customer = pilotCustomerSchema.parse(input);
   await pilotStatus();
   // A confirmed replay does not require Shopify availability and never awards twice.
   const prior = await appliedResult(getSql(), customer, id, expected);
-  if (prior) return prior;
+  if (prior) {
+    if (zeroAccountId && prior.accountId !== zeroAccountId)
+      throw rewardConflict("This repair receipt belongs to another account.");
+    return prior;
+  }
   const settings = await rewardSettings();
   const orders = await fetchCustomerOrders(customer);
   const passwordHash = await hashCustomerPassword(newOpaqueToken());
   return withTransaction(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${"pilot-apply:" + id},0))`;
     const replay = await appliedResult(tx, customer, id, expected);
-    if (replay) return replay;
-    const check = await stageAndPreview(tx, customer, orders, settings);
+    if (replay) {
+      if (zeroAccountId && replay.accountId !== zeroAccountId)
+        throw rewardConflict("This repair receipt belongs to another account.");
+      return replay;
+    }
+    const check = await stageAndPreview(
+      tx,
+      customer,
+      orders,
+      settings,
+      zeroAccountId,
+    );
     if (check.hash !== expected)
       throw rewardConflict(
         "Customer or orders changed after the check. Nothing was saved; check this customer again.",
@@ -293,10 +408,10 @@ export async function applyPilotCustomer(
     }
     await tx`INSERT INTO gyvft_operations_intakes(id,account_id,created_account,input_hash) VALUES(${id}::uuid,${accountId}::uuid,${!check.account},${expected})`;
     const orderIds = check.snapshot.candidates.map((o) => String(o.id));
-    await tx`UPDATE gyvft_reward_orders SET authorised=true,authorised_at=now() WHERE id=ANY(${orderIds}::text[]) AND customer_id=${customer.shopifyCustomerId} AND NOT authorised`;
-    await reconcileEarnings(tx, customer.shopifyCustomerId);
+    if (!zeroAccountId)
+      await authoriseAndReconcile(tx, customer.shopifyCustomerId, orderIds);
     await tx`INSERT INTO gyvft_reward_imports(id,state,fingerprint,order_ids,order_count,points,applied_at) VALUES(${id}::uuid,'applied',${expected},${orderIds},${orderIds.length},${check.preview.points},now())`;
-    await tx`INSERT INTO gyvft_reward_ledger(customer_id,kind,points,reference,detail) VALUES(${customer.shopifyCustomerId},'pilot-import',0,${id},'Owner-approved customer and Shopify opening rewards test; no invitation or welcome bonus.')`;
+    await tx`INSERT INTO gyvft_reward_ledger(customer_id,kind,points,reference,detail) VALUES(${customer.shopifyCustomerId},'pilot-import',0,${id},${zeroAccountId ? "Owner-approved zero-balance reconciliation of verified order earnings; holds, exclusions and manual deductions preserved." : "Owner-approved customer and Shopify opening rewards test; no invitation or welcome bonus."})`;
     // Do not bind/verify wallets by an operator-supplied email. The customer verifies ownership.
     return {
       alreadyApplied: false,

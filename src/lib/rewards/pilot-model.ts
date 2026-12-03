@@ -39,4 +39,11 @@ export type PilotPreview = {
   review: { id: string; reason: string }[];
   excluded: number;
   enabled: boolean;
+  repair?: {
+    accountId: string;
+    available: number;
+    pending: number;
+    actionable: boolean;
+    reasons: string[];
+  };
 };

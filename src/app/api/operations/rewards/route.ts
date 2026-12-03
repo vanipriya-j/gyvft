@@ -1,3 +1,9 @@
+import {
+  zeroRewardCandidates,
+  previewZeroRewardAccount,
+} from "@/lib/rewards/zero-repair";
+import { applyPilotCustomer } from "@/lib/rewards/pilot";
+import { pilotCustomerSchema } from "@/lib/rewards/pilot-model";
 import { z } from "zod";
 import { orderReviewInput } from "@/lib/rewards/order-review-model";
 import {
@@ -39,6 +45,25 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
+  z
+    .object({
+      op: z.literal("zero_customers"),
+      after: z.string().uuid().nullable().default(null),
+    })
+    .strict(),
+  z
+    .object({ op: z.literal("zero_preview"), accountId: z.string().uuid() })
+    .strict(),
+  z
+    .object({
+      op: z.literal("zero_apply"),
+      accountId: z.string().uuid(),
+      customer: pilotCustomerSchema,
+      id: z.string().uuid(),
+      fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+      confirm: z.literal(true),
+    })
+    .strict(),
   z
     .object({
       op: z.literal("order_review_details"),
@@ -141,7 +166,7 @@ export async function POST(request: Request) {
         request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
         "unknown",
       formKey: "rewards-operations",
-      limit: 80,
+      limit: 180,
       windowMs: 60000,
     });
     if (!validSetupSecret(request.headers.get("x-setup-secret")))
@@ -149,7 +174,33 @@ export async function POST(request: Request) {
         { ok: false, message: "Operator access required." },
         401,
       );
+    const origin = request.headers.get("origin");
+    if (origin && origin !== new URL(request.url).origin)
+      return customerReply(
+        { ok: false, message: "Use GYVFT Operations." },
+        403,
+      );
     const body = command.parse(await customerJson(request, 4096));
+    if (body.op === "zero_customers")
+      return customerReply({
+        ok: true,
+        result: await zeroRewardCandidates(body.after),
+      });
+    if (body.op === "zero_preview")
+      return customerReply({
+        ok: true,
+        result: await previewZeroRewardAccount(body.accountId),
+      });
+    if (body.op === "zero_apply")
+      return customerReply({
+        ok: true,
+        result: await applyPilotCustomer(
+          body.customer,
+          body.id,
+          body.fingerprint,
+          body.accountId,
+        ),
+      });
     if (body.op === "order_review_details")
       return customerReply({
         ok: true,

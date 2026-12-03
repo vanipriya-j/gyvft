@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { reportCsv } from "@/lib/customer/conversion-model";
 import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
+import { ZeroRewardRepair } from "./zero-reward-repair";
 import { OrderReview } from "./order-review";
 import { CustomerRewards } from "./customer-rewards";
 import type { RewardTarget } from "@/lib/rewards/operations-model";
@@ -207,6 +208,15 @@ export function RewardsDesk({
         </section>
       ) : (
         <>
+          <ZeroRewardRepair
+            post={post}
+            onChanged={() => {
+              setCustomerRevision((v) => v + 1);
+              void post({ op: "status" })
+                .then(accept)
+                .catch((e) => setMessage(e.message));
+            }}
+          />
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
               ["Orders checked", data.totals?.orders],
