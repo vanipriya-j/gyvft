@@ -334,6 +334,11 @@ export function OnboardingTracker({
                                       ? "Aarla Rewards welcome"
                                       : "GYVFT welcome"}
                                 </p>
+                                {m.recipient && m.recipient !== r.email && (
+                                  <p className="break-all text-xs text-muted-text">
+                                    Sent to {m.recipient}
+                                  </p>
+                                )}
                                 <p>{mailStatus(m)}</p>
                                 <p className="text-xs text-muted-text">
                                   Accepted {date(m.acceptedAt)} · Delivered{" "}

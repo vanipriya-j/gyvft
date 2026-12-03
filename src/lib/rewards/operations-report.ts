@@ -1,4 +1,5 @@
 import "server-only";
+import { mergedAccountFilter } from "@/lib/customer/account-merge-records";
 import type { Sql } from "postgres";
 import { withTransaction } from "@/lib/database/client";
 import { AppError } from "@/lib/errors/app-error";
@@ -28,6 +29,9 @@ const PEOPLE = `SELECT 'wallet:'||w.customer_id AS key,w.customer_id,a.id AS acc
   WHERE NOT EXISTS(SELECT 1 FROM gyvft_reward_wallets w WHERE w.account_id=a.id OR (w.account_id IS NULL AND w.email=a.email))`;
 const LOT_NET =
   "earned-spent-held-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))";
+async function people(tx: Sql) {
+  return PEOPLE + " " + (await mergedAccountFilter(tx));
+}
 /** Matches the wallet report's per-wallet clamp and verified/account email association. */
 export const rewardAccountAvailableJoin = `LEFT JOIN LATERAL (
   SELECT COALESCE(sum(GREATEST(balance.net,0)),0) AS sort_points FROM gyvft_reward_wallets w
@@ -111,7 +115,8 @@ export async function listRewardCustomers(
   const escaped = query.trim().replace(/[\\%_]/g, "\\$&");
   const pattern = "%" + escaped + "%";
   return read(async (tx) => {
-    const rows = await tx`WITH people AS (${tx.unsafe(PEOPLE)}),selected AS (
+    const rows =
+      await tx`WITH people AS (${tx.unsafe(await people(tx))}),selected AS (
       SELECT * FROM people WHERE email ILIKE ${pattern} OR account_email ILIKE ${pattern} OR name ILIKE ${pattern}
       ORDER BY email,key LIMIT 26 OFFSET ${page * 25})
       SELECT s.*,b.*,o.* FROM selected s ${tx.unsafe(BALANCES)} ORDER BY s.email,s.key`;
@@ -125,7 +130,7 @@ export async function listRewardCustomers(
 export async function rewardPeopleForAccounts(tx: Sql, ids: string[]) {
   if (!ids.length) return [];
   const rows =
-    await tx`WITH people AS (${tx.unsafe(PEOPLE)}),selected AS (SELECT * FROM people WHERE account_id=ANY(${ids}::uuid[]))
+    await tx`WITH people AS (${tx.unsafe(await people(tx))}),selected AS (SELECT * FROM people WHERE account_id=ANY(${ids}::uuid[]))
     SELECT s.*,b.*,o.* FROM selected s ${tx.unsafe(BALANCES)}`;
   return rows.map(person);
 }
@@ -196,7 +201,7 @@ export async function rewardCustomerDetail(
   return read(async (tx) => {
     const key = target.kind + ":" + target.id;
     const [row] =
-      await tx`WITH people AS (${tx.unsafe(PEOPLE)}),selected AS (SELECT * FROM people WHERE key=${key})
+      await tx`WITH people AS (${tx.unsafe(await people(tx))}),selected AS (SELECT * FROM people WHERE key=${key})
       SELECT s.*,b.*,o.* FROM selected s ${tx.unsafe(BALANCES)}`;
     if (!row)
       throw new AppError(

@@ -1,4 +1,5 @@
 import "server-only";
+import { mergedAccountFilter } from "./account-merge-records";
 import {
   trackInvitation,
   invitationAccepted,
@@ -106,13 +107,14 @@ export async function intakeCustomers(
 ): Promise<IntakeCustomerSummary[]> {
   await requireReady(sql);
   const search = "%" + query.trim().slice(0, 120) + "%";
+  const mergedFilter = await mergedAccountFilter(sql);
   return sql<
     IntakeCustomerSummary[]
   >`SELECT a.id,a.email,COALESCE(f.name,'') AS name,a.is_active,
     EXISTS(SELECT 1 FROM gyvft_operations_intakes i WHERE i.account_id=a.id AND i.created_account) AND NOT EXISTS(SELECT 1 FROM gyvft_customer_password_resets r WHERE r.account_id=a.id AND r.used_at IS NOT NULL) AS setup_pending,
     (SELECT state FROM gyvft_customer_setup_emails e WHERE e.account_id=a.id ORDER BY created_at DESC LIMIT 1) AS setup_email_state
     FROM gyvft_customer_accounts a LEFT JOIN gyvft_customer_profiles f ON f.account_id=a.id
-    WHERE (a.email ILIKE ${search} OR f.name ILIKE ${search}) AND NOT(a.id=ANY(${demoAccountIds}::uuid[]))
+    WHERE (a.email ILIKE ${search} OR f.name ILIKE ${search}) AND NOT(a.id=ANY(${demoAccountIds}::uuid[])) ${sql.unsafe(mergedFilter)}
     ORDER BY a.created_at DESC LIMIT 30`;
 }
 function decodeFile(file: { data: string; mime: string; filename: string }) {
@@ -343,8 +345,18 @@ export async function sendOperationsSetupEmail(
     throw new OperationsIntakeError(
       "This setup link expired. Start a new setup email.",
     );
-  const [claimed] =
-    await sql`UPDATE gyvft_customer_setup_emails SET state='sending',attempted_at=now() WHERE id=${mail.id}::uuid AND (state IN ('pending','failed') OR (state='sending' AND attempted_at<now()-interval '5 minutes')) RETURNING id`;
+  const claimed = await sql.begin(async (rawTx) => {
+    const tx = rawTx as unknown as Sql;
+    const [account] =
+      await tx`SELECT is_active FROM gyvft_customer_accounts WHERE id=${accountId}::uuid FOR KEY SHARE`;
+    if (!account?.is_active)
+      throw new OperationsIntakeError(
+        "This account was merged or disabled. Refresh the customer list.",
+      );
+    const [row] =
+      await tx`UPDATE gyvft_customer_setup_emails SET state='sending',attempted_at=now() WHERE id=${mail.id}::uuid AND (state IN ('pending','failed') OR (state='sending' AND attempted_at<now()-interval '5 minutes')) RETURNING id`;
+    return row || null;
+  });
   if (!claimed)
     return {
       state: "sending",

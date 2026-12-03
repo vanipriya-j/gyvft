@@ -42,8 +42,12 @@ export async function markWhatsAppSent(raw: unknown) {
         "Customer event storage must be enabled through customer setup before saving sent marks.",
       );
     const [account] =
-      await tx`SELECT id FROM gyvft_customer_accounts WHERE id=${input.account_id}::uuid FOR UPDATE`;
-    if (!account) throw new AppError("NOT_FOUND", "Customer not found.");
+      await tx`SELECT id,is_active FROM gyvft_customer_accounts WHERE id=${input.account_id}::uuid FOR UPDATE`;
+    if (!account?.is_active)
+      throw new AppError(
+        "NOT_FOUND",
+        "This customer was merged or disabled. Refresh the customer list.",
+      );
     const [receipt] =
       await tx`SELECT account_id,metadata FROM gyvft_customer_events WHERE id=${input.request_id}::uuid`;
     if (

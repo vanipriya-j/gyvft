@@ -35,6 +35,7 @@ const operations = new Set([
   "aarla-coupon",
   "operations-intake",
   "operations-whatsapp",
+  "customer-email-merge",
 ]);
 const routes = new Set([
   "/account",
