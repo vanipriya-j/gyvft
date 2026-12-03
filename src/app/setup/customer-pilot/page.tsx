@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { LoaderCircle } from "lucide-react";
 import {
   pilotCohortSchema,
+  pilotCustomerSchema,
   type PilotCustomer,
   type PilotPreview,
 } from "@/lib/rewards/pilot-model";
@@ -37,38 +38,65 @@ export default function CustomerPilotSetup() {
       throw Error(data.message || "Check the test status before retrying.");
     return data.result;
   }
-  async function load(file: File | undefined) {
-    if (!file || lock.current) return;
-    setReady(false);
-    setApproved(false);
-    setRows([]);
-    try {
-      if (file.size > 32768)
-        throw Error("Use a customer JSON file under 32 KB.");
-      const customers = pilotCohortSchema.parse(JSON.parse(await file.text()));
-      setRows(customers.map((customer) => ({ customer })));
-      setMessage(
-        `${customers.length} customers loaded locally. Check before applying.`,
-      );
-    } catch {
-      setMessage(
-        "Use the supplied JSON list: up to 20 distinct customers with Shopify ID, email and name.",
-      );
+  async function loadPrepared() {
+    const selected = new Map<number, PilotCustomer>();
+    let after: string | null = null;
+    const cursors = new Set<string>();
+    for (let page = 0; page < 100; page++) {
+      setMessage(`Loading the prepared batch… ${selected.size} of 50 found.`);
+      const result = await post({ op: "prepared", after });
+      if (
+        result.batchId !== "outreach-next-50-2026-12-03" ||
+        result.total !== 50
+      )
+        throw Error("Prepared batch changed. Refresh before checking.");
+      for (const match of result.matches) {
+        if (
+          !Number.isInteger(match.rank) ||
+          match.rank < 1 ||
+          match.rank > 50 ||
+          selected.has(match.rank)
+        )
+          throw Error(
+            "Prepared batch returned repeated or unexpected entries. Check again.",
+          );
+        selected.set(match.rank, pilotCustomerSchema.parse(match.customer));
+      }
+      if (selected.size === 50) {
+        const customers = pilotCohortSchema.parse(
+          [...selected]
+            .sort(([a], [b]) => a - b)
+            .map(([, customer]) => customer),
+        );
+        return customers.map((customer) => ({ customer }));
+      }
+      if (!result.more) break;
+      if (!result.after || cursors.has(result.after))
+        throw Error("Prepared batch lookup paused. Check again.");
+      after = result.after;
+      cursors.add(result.after);
     }
+    throw Error(
+      `Only ${selected.size} of the prepared 50 customers could be confirmed in Shopify. Nothing was saved; contact GYVFT to review the batch.`,
+    );
   }
   async function run(apply = false) {
-    if (lock.current || !rows.length || (apply && (!approved || !ready)))
+    if (lock.current || (apply && (!approved || !ready || !rows.length)))
       return;
     lock.current = true;
     setBusy(true);
     setMessage("Checking connection…");
     let next: Row[] = rows.map((row) => ({ ...row, error: undefined }));
     try {
-      await post({ op: "status" });
       if (!apply) {
         setReady(false);
         setApproved(false);
-        next = next.map((row) => ({ customer: row.customer }));
+        setRows([]);
+      }
+      await post({ op: "status" });
+      if (!apply) {
+        next = await loadPrepared();
+        setRows([...next]);
       }
       for (let i = 0; i < next.length; i++) {
         const row = next[i];
@@ -120,11 +148,11 @@ export default function CustomerPilotSetup() {
       >
         ← Operations rewards
       </Link>
-      <h1 className="mt-5 font-serif text-3xl">Customer & rewards test</h1>
+      <h1 className="mt-5 font-serif text-3xl">Next 50 customers & rewards</h1>
       <p className="mt-4 max-w-2xl">
-        Prepare the selected customers’ accounts and rewards from their Aarla
-        orders. Existing passwords and profiles are preserved. Check first, then
-        apply the reviewed results.
+        Your next 50 Aarla customers are prepared. Enter your Operations secret
+        to check their accounts and order rewards, then approve the results.
+        Existing passwords and profiles are preserved.
       </p>
       <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
         This uses existing tables. It does not run migrations, send invitations,
@@ -154,21 +182,11 @@ export default function CustomerPilotSetup() {
             className="mt-2 block min-h-11 w-full rounded-lg border border-border px-3"
           />
         </label>
-        <label>
-          Selected customers JSON
-          <input
-            type="file"
-            accept="application/json,.json"
-            disabled={busy}
-            onChange={(e) => void load(e.target.files?.[0])}
-            className="mt-2 block min-h-11 w-full"
-          />
-        </label>
         <button
-          disabled={busy || !rows.length}
+          disabled={busy}
           className="min-h-11 rounded-lg border border-border px-4 disabled:opacity-50"
         >
-          Check selected customers · no changes saved
+          Check prepared 50 customers
         </button>
       </form>
       <div

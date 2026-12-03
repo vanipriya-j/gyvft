@@ -132,13 +132,23 @@ async function stageAndPreview(
     );
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${"customer-pilot:" + customer.email},0))`;
   const [account] =
-    await tx`SELECT id,email,is_active,updated_at FROM gyvft_customer_accounts WHERE email=${customer.email} FOR UPDATE`;
+    await tx`SELECT id,email,is_active,updated_at,to_jsonb(a)->>'shopify_customer_id' AS native_id FROM gyvft_customer_accounts a WHERE email=${customer.email} FOR UPDATE`;
   if (
     account &&
     (!account.is_active || demoAccountIds.includes(String(account.id)))
   )
     throw rewardConflict(
       "This email belongs to an inactive or demo account. Nothing was saved.",
+    );
+  if (account?.native_id && account.native_id !== customer.shopifyCustomerId)
+    throw rewardConflict(
+      "This email is already linked to another Aarla customer. Reconcile that identity before importing rewards.",
+    );
+  const conflicts =
+    await tx`SELECT customer_id FROM gyvft_reward_wallets WHERE customer_id<>${customer.shopifyCustomerId} AND (email=${customer.email} OR account_id=${account?.id ?? null}::uuid) LIMIT 1`;
+  if (conflicts.length)
+    throw rewardConflict(
+      "Another rewards wallet already uses this account or email. Reconcile the duplicate before importing rewards.",
     );
   const [wallet] =
     await tx`SELECT email,account_id FROM gyvft_reward_wallets WHERE customer_id=${customer.shopifyCustomerId} FOR UPDATE`;

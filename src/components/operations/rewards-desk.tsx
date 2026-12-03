@@ -176,7 +176,7 @@ export function RewardsDesk({
         </button>
       </div>
       <Link className="app-button self-start" href="/setup/customer-pilot">
-        Test selected customers & order rewards
+        Prepare next 50 customers & rewards
       </Link>
       <div className="min-h-7" role="status" aria-live="polite">
         {busy && (

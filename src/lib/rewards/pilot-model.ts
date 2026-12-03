@@ -16,7 +16,7 @@ export const pilotCustomerSchema = z
 export const pilotCohortSchema = z
   .array(pilotCustomerSchema)
   .min(1)
-  .max(20)
+  .max(50)
   .superRefine((rows, ctx) => {
     if (
       new Set(rows.map((r) => r.shopifyCustomerId)).size !== rows.length ||

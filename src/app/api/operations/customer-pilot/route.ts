@@ -4,6 +4,7 @@ import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { customerJson, customerReply } from "@/lib/customer/api";
 import { AppError } from "@/lib/errors/app-error";
 import { pilotCustomerSchema } from "@/lib/rewards/pilot-model";
+import { readPreparedPilotPage } from "@/lib/rewards/prepared-pilot";
 import {
   pilotStatus,
   previewPilotCustomer,
@@ -14,6 +15,12 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
   z.object({ op: z.literal("status") }).strict(),
+  z
+    .object({
+      op: z.literal("prepared"),
+      after: z.string().min(1).max(2048).nullable().optional(),
+    })
+    .strict(),
   z
     .object({ op: z.literal("preview"), customer: pilotCustomerSchema })
     .strict(),
@@ -34,7 +41,7 @@ export async function POST(request: Request) {
         request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
         "unknown",
       formKey: "customer-pilot",
-      limit: 80,
+      limit: 180,
       windowMs: 60000,
     });
     if (!validSetupSecret(request.headers.get("x-setup-secret")))
@@ -52,9 +59,15 @@ export async function POST(request: Request) {
     const result =
       body.op === "status"
         ? await pilotStatus()
-        : body.op === "preview"
-          ? await previewPilotCustomer(body.customer)
-          : await applyPilotCustomer(body.customer, body.id, body.fingerprint);
+        : body.op === "prepared"
+          ? await readPreparedPilotPage(body.after ?? null)
+          : body.op === "preview"
+            ? await previewPilotCustomer(body.customer)
+            : await applyPilotCustomer(
+                body.customer,
+                body.id,
+                body.fingerprint,
+              );
     return customerReply({ ok: true, result });
   } catch (e) {
     return customerReply(
