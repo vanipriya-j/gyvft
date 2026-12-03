@@ -1,4 +1,8 @@
 import {
+  operationsAccessFile,
+  operationsAccessChecksum,
+} from "./operations-access-activation";
+import {
   campaignsFile,
   campaignsChecksum,
   campaignsPrerequisites,
@@ -58,6 +62,7 @@ const migrationDirectory = path.join(process.cwd(), "supabase", "migrations");
 // Transaction-scoped: safe with connection pooling, shared by web and CLI runners.
 const migrationLock = 714093821;
 export type MigrationScope =
+  | "operations-access"
   | "campaigns"
   | "reward-adjustments"
   | "email-reports"
@@ -108,6 +113,7 @@ export async function migrationFiles(scope: MigrationScope = "all") {
     .filter((file) => /^\d+_[a-zA-Z0-9_-]+\.sql$/.test(file))
     .sort();
   if (scope === "all") return files;
+  if (scope === "operations-access") return [operationsAccessFile];
   if (scope === "campaigns") return [campaignsFile];
   if (scope === "reward-adjustments") return [rewardAdjustmentsFile];
   if (scope === "email-reports") return [emailReportsFile];
@@ -173,6 +179,14 @@ export async function runPendingMigrations(
       contents: await readFile(path.join(migrationDirectory, id), "utf8"),
     })),
   );
+  if (
+    scope === "operations-access" &&
+    createHash("sha256").update(migrations[0].contents).digest("hex") !==
+      operationsAccessChecksum
+  )
+    throw new MigrationPreconditionError(
+      "The Operations access SQL differs from the reviewed version. Nothing was applied.",
+    );
   const prerequisites =
     scope === "campaigns"
       ? [...campaignsPrerequisites]

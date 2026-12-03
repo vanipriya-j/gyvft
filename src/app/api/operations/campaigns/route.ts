@@ -1,5 +1,5 @@
+import { operationsHandler } from "@/lib/operations/access";
 import { z } from "zod";
-import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { customerJson, customerReply } from "@/lib/customer/api";
 import { AppError } from "@/lib/errors/app-error";
@@ -41,7 +41,7 @@ const command = z.discriminatedUnion("op", [
     .strict(),
   z.object({ op: z.literal("recover"), confirm: z.literal(true) }).strict(),
 ]);
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -51,11 +51,6 @@ export async function POST(request: Request) {
       limit: 80,
       windowMs: 60000,
     });
-    if (!validSetupSecret(request.headers.get("x-setup-secret")))
-      return customerReply(
-        { ok: false, message: "Operator access required." },
-        401,
-      );
     const body = command.parse(await customerJson(request, 10000));
     const result =
       body.op === "status"
@@ -90,3 +85,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = operationsHandler("campaigns", handle);

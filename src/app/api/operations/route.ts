@@ -1,5 +1,5 @@
+import { operationsHandler } from "@/lib/operations/access";
 import { NextResponse } from "next/server";
-import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { getSql } from "@/lib/database/client";
 import {
@@ -18,7 +18,7 @@ const count = (value: unknown) => {
   const n = Number(value);
   return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 };
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -37,7 +37,6 @@ export async function POST(request: Request) {
       429,
     );
   }
-  let body: Record<string, unknown>;
   try {
     const raw = await request.text();
     if (raw.length > 4096)
@@ -45,15 +44,9 @@ export async function POST(request: Request) {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       throw new Error();
-    body = parsed as Record<string, unknown>;
   } catch {
     return reply({ ok: false, message: "Invalid reporting request." }, 400);
   }
-  if (!validSetupSecret(body.secret ?? request.headers.get("x-setup-secret")))
-    return reply(
-      { ok: false, message: "Operator access could not be verified." },
-      401,
-    );
   try {
     const sql = getSql();
     const [
@@ -197,3 +190,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = operationsHandler("report", handle);

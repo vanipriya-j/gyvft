@@ -1,5 +1,5 @@
 import { getCustomerAccount } from "@/lib/customer/session";
-import { validSetupSecret } from "@/lib/security/setup-secret";
+import { operationsReadAccess } from "@/lib/operations/session";
 import { uuidPattern } from "@/lib/customer/model";
 import { paymentQrFor } from "@/lib/customer/payment-qr";
 export const runtime = "nodejs";
@@ -10,7 +10,7 @@ export async function GET(
 ) {
   const { id } = await params;
   if (!uuidPattern.test(id)) return new Response(null, { status: 404 });
-  const operator = validSetupSecret(request.headers.get("x-setup-secret")),
+  const operator = await operationsReadAccess(request),
     account = operator ? null : await getCustomerAccount();
   if (!operator && !account) return new Response(null, { status: 404 });
   try {

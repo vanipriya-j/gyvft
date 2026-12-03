@@ -1,5 +1,5 @@
+import { operationsHandler } from "@/lib/operations/access";
 import { z } from "zod";
-import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { customerJson } from "@/lib/customer/api";
 import {
@@ -23,7 +23,7 @@ const reply = (body: unknown, status = 200) =>
     status,
     headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
   });
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -39,11 +39,6 @@ export async function POST(request: Request) {
       429,
     );
   }
-  if (!validSetupSecret(request.headers.get("x-setup-secret")))
-    return reply(
-      { ok: false, message: "Operator access could not be verified." },
-      401,
-    );
   try {
     const body = z
       .object({ op: z.string() })
@@ -154,3 +149,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = operationsHandler("intake", handle);

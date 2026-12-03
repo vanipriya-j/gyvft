@@ -44,10 +44,12 @@ export function RewardsDesk({
   post,
   initialSearch = "",
   initialTarget = null,
+  ownerAccess = true,
 }: {
   post: Post;
   initialSearch?: string;
   initialTarget?: RewardTarget | null;
+  ownerAccess?: boolean;
 }) {
   const [data, setData] = useState<Desk | null>(null),
     [message, setMessage] = useState(""),
@@ -176,9 +178,11 @@ export function RewardsDesk({
           Refresh
         </button>
       </div>
-      <Link className="app-button self-start" href="/setup/customer-pilot">
-        Prepare next 50 customers & rewards
-      </Link>
+      {ownerAccess && (
+        <Link className="app-button self-start" href="/setup/customer-pilot">
+          Prepare next 50 customers & rewards
+        </Link>
+      )}
       <div className="min-h-7" role="status" aria-live="polite">
         {busy && (
           <span className="inline-flex items-center gap-2">
@@ -236,46 +240,48 @@ export function RewardsDesk({
             revision={customerRevision}
             initialTarget={initialTarget}
           />
-          <section className="app-panel">
-            <p className="mb-5 text-sm text-olive-dark">
-              Posted rewards liability: ₹
-              {(data.liability?.points || 0).toLocaleString("en-IN")} ·{" "}
-              {data.liability?.reserved || 0} points reserved in checkout
-            </p>
-            <h2>Programme settings</h2>
-            <p>
-              2% earning · 14-day hold · 12-month expiry · points cover up to
-              25% of merchandise subtotal. No combining benefits or earning on
-              redemption orders.
-            </p>
-            <form
-              className="mt-5 grid gap-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run("settings", {
-                  enabled,
-                });
-              }}
-            >
-              <p className="text-sm text-olive-dark">
-                Rewards apply across Aarla products. No collection setup is
-                needed.
+          {ownerAccess && (
+            <section className="app-panel">
+              <p className="mb-5 text-sm text-olive-dark">
+                Posted rewards liability: ₹
+                {(data.liability?.points || 0).toLocaleString("en-IN")} ·{" "}
+                {data.liability?.reserved || 0} points reserved in checkout
               </p>
-              <label className="flex min-h-11 items-center gap-3">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
-                />
-                Enable new reward coupons
-              </label>
-              <div>
-                <button className="app-button primary" disabled={busy}>
-                  Save programme settings
-                </button>
-              </div>
-            </form>
-          </section>
+              <h2>Programme settings</h2>
+              <p>
+                2% earning · 14-day hold · 12-month expiry · points cover up to
+                25% of merchandise subtotal. No combining benefits or earning on
+                redemption orders.
+              </p>
+              <form
+                className="mt-5 grid gap-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run("settings", {
+                    enabled,
+                  });
+                }}
+              >
+                <p className="text-sm text-olive-dark">
+                  Rewards apply across Aarla products. No collection setup is
+                  needed.
+                </p>
+                <label className="flex min-h-11 items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={(e) => setEnabled(e.target.checked)}
+                  />
+                  Enable new reward coupons
+                </label>
+                <div>
+                  <button className="app-button primary" disabled={busy}>
+                    Save programme settings
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
           <section className="app-panel">
             <h2>Shopify sync</h2>
             <p>
@@ -314,88 +320,90 @@ export function RewardsDesk({
               Historical purchases are not credited by scanning.
             </p>
           </section>
-          <section className="app-panel">
-            <h2>Historical opening points</h2>
-            <p>
-              {data.totals?.historical || 0} historical orders have no
-              allocation approval. Preview includes purchases past the 14-day
-              hold, excludes unresolved orders and keeps an exact snapshot for
-              your confirmation.
-            </p>
-            <button
-              className="app-button mt-4"
-              disabled={
-                busy ||
-                !!data.settings?.sync_until ||
-                !data.settings?.last_sync_at
-              }
-              onClick={() => void run("preview")}
-            >
-              Preview opening allocation
-            </button>
-            {preview && (
-              <div className="mt-5 rounded-xl border border-border bg-surface p-4">
-                <p className="font-serif text-2xl">
-                  {preview.points.toLocaleString("en-IN")} points ·{" "}
-                  {preview.order_count} orders
-                </p>
-                <p className="mt-2 text-sm">
-                  No points have been credited. Changing or resyncing an order
-                  invalidates this preview.
-                </p>
-                <button
-                  type="button"
-                  className="app-button mt-4"
-                  onClick={exportPreview}
-                >
-                  Download full customer preview
-                </button>
-                <ul className="mt-3 divide-y divide-border">
-                  {preview.wallets.slice(0, 10).map((w) => (
-                    <li
-                      key={w.customerId}
-                      className="flex justify-between gap-3 py-2 text-sm"
-                    >
-                      <span className="break-all">
-                        {w.email}
-                        <span className="block text-xs text-muted-text">
-                          {w.orders} orders
-                        </span>
-                      </span>
-                      <span className="shrink-0">{w.points} points</span>
-                    </li>
-                  ))}
-                </ul>
-                {preview.wallets.length > 10 && (
-                  <p className="text-xs text-muted-text">
-                    Showing 10 of {preview.wallets.length} customers. Review the
-                    full download before applying.
+          {ownerAccess && (
+            <section className="app-panel">
+              <h2>Historical opening points</h2>
+              <p>
+                {data.totals?.historical || 0} historical orders have no
+                allocation approval. Preview includes purchases past the 14-day
+                hold, excludes unresolved orders and keeps an exact snapshot for
+                your confirmation.
+              </p>
+              <button
+                className="app-button mt-4"
+                disabled={
+                  busy ||
+                  !!data.settings?.sync_until ||
+                  !data.settings?.last_sync_at
+                }
+                onClick={() => void run("preview")}
+              >
+                Preview opening allocation
+              </button>
+              {preview && (
+                <div className="mt-5 rounded-xl border border-border bg-surface p-4">
+                  <p className="font-serif text-2xl">
+                    {preview.points.toLocaleString("en-IN")} points ·{" "}
+                    {preview.order_count} orders
                   </p>
-                )}
-                <label className="my-4 flex min-h-11 items-start gap-3 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={approved}
-                    onChange={(e) => setApproved(e.target.checked)}
-                  />
-                  I approve this exact opening allocation to customer wallets.
-                </label>
-                <button
-                  className="app-button primary"
-                  disabled={busy || !approved || preview.order_count === 0}
-                  onClick={() =>
-                    void run("apply", {
-                      id: preview.id,
-                      fingerprint: preview.fingerprint,
-                      confirm: true,
-                    })
-                  }
-                >
-                  Apply reviewed opening points
-                </button>
-              </div>
-            )}
-          </section>
+                  <p className="mt-2 text-sm">
+                    No points have been credited. Changing or resyncing an order
+                    invalidates this preview.
+                  </p>
+                  <button
+                    type="button"
+                    className="app-button mt-4"
+                    onClick={exportPreview}
+                  >
+                    Download full customer preview
+                  </button>
+                  <ul className="mt-3 divide-y divide-border">
+                    {preview.wallets.slice(0, 10).map((w) => (
+                      <li
+                        key={w.customerId}
+                        className="flex justify-between gap-3 py-2 text-sm"
+                      >
+                        <span className="break-all">
+                          {w.email}
+                          <span className="block text-xs text-muted-text">
+                            {w.orders} orders
+                          </span>
+                        </span>
+                        <span className="shrink-0">{w.points} points</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {preview.wallets.length > 10 && (
+                    <p className="text-xs text-muted-text">
+                      Showing 10 of {preview.wallets.length} customers. Review
+                      the full download before applying.
+                    </p>
+                  )}
+                  <label className="my-4 flex min-h-11 items-start gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={approved}
+                      onChange={(e) => setApproved(e.target.checked)}
+                    />
+                    I approve this exact opening allocation to customer wallets.
+                  </label>
+                  <button
+                    className="app-button primary"
+                    disabled={busy || !approved || preview.order_count === 0}
+                    onClick={() =>
+                      void run("apply", {
+                        id: preview.id,
+                        fingerprint: preview.fingerprint,
+                        confirm: true,
+                      })
+                    }
+                  >
+                    Apply reviewed opening points
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
           <section className="app-panel">
             <h2>Orders needing review</h2>
             <p>

@@ -6,6 +6,10 @@ GYVFT is a Next.js application for story-led gifting: customers create briefs, c
 
 > **Agents (Codex / Cursor):** start with [`docs/CODEX.md`](docs/CODEX.md) for current product state and next work, then use this README for setup and ops. This app uses a custom Next.js build — read `node_modules/next/dist/docs/` and `AGENTS.md` before changing framework APIs.
 
+## Operations team access
+
+Office staff sign in at `/operations/login` with their own username/password; email is optional. The owner enables this once from `/operations/team`, using the existing recovery secret to create their personal owner login and pending teammate accounts. Share the private one-use setup links directly. Team & activity tracks named changes, supports password/session resets and disabling access, and keeps security settings owner-only. See [Operations access and audit details](docs/OPERATIONS-TEAM-ACCESS.md). Deployment does not create production staff accounts automatically.
+
 ## Browser database setup
 
 Set `DATABASE_URL` and a separate random `SETUP_SECRET` (at least 11 characters) in Vercel and redeploy. Open `/setup`, enter the secret and click **Start setup**. No Studio login is required. Setup creates the customer tables and requested DEMO enquiries. Customer accounts use app-owned password hashes and database sessions. Keep the secret for the operator reports at `/operations`; removing it disables both operator entrypoints.
