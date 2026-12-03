@@ -26,7 +26,13 @@ import {
   previewPilotCustomer,
   pilotStatus,
 } from "@/lib/rewards/pilot";
-import { rewardWallet } from "@/lib/rewards/store";
+import {
+  zeroRewardCandidates,
+  previewZeroRewardAccount,
+} from "@/lib/rewards/zero-repair";
+import { POST as REWARDS_POST } from "@/app/api/operations/rewards/route";
+import { demoAccountIds } from "@/lib/customer/demo-accounts";
+import { rewardWallet, walletTotals } from "@/lib/rewards/store";
 import { POST } from "@/app/api/operations/customer-pilot/route";
 import type { PilotCustomer } from "@/lib/rewards/pilot-model";
 import type { RawRewardOrder } from "@/services/shopify/rewards";
@@ -162,6 +168,18 @@ describe.skipIf(!uri)(
               ].map((handle) => ({ handle })),
             },
           };
+        if (q.includes("query GYVFTZeroRepairCustomer"))
+          return {
+            customers: {
+              nodes: [
+                {
+                  id: customer.shopifyCustomerId,
+                  defaultEmailAddress: { emailAddress: identityEmail },
+                },
+              ],
+              pageInfo: { hasNextPage: false },
+            },
+          };
         if (q.includes("query GYVFTRewardCustomer"))
           return {
             customer: {
@@ -182,6 +200,233 @@ describe.skipIf(!uri)(
     afterAll(async () => {
       await sql?.end();
       vi.unstubAllEnvs();
+    });
+    async function preparedAccount() {
+      const [a] =
+        await sql`INSERT INTO gyvft_customer_accounts(email,password_hash) VALUES(${customer.email},'existing-hash') RETURNING id`;
+      await sql`INSERT INTO gyvft_customer_profiles(account_id,name) VALUES(${a.id},${customer.name})`;
+      return String(a.id);
+    }
+    it("repairs an existing zero account from live orders, rolls back preview and replays without mail or duplicates", async () => {
+      const id = await preparedAccount(),
+        before = await counts();
+      expect(
+        (await zeroRewardCandidates(null)).customers.map((c) => c.accountId),
+      ).toEqual([id]);
+      const review = await previewZeroRewardAccount(id),
+        p = review.preview!;
+      expect(p.repair).toMatchObject({
+        accountId: id,
+        available: 100,
+        pending: 0,
+        actionable: true,
+      });
+      expect(await counts()).toEqual(before);
+      const applied = await applyPilotCustomer(
+        p.customer,
+        p.id,
+        p.fingerprint,
+        id,
+      );
+      expect(applied).toMatchObject({ createdAccount: false, points: 100 });
+      expect(
+        (await walletTotals(sql, customer.shopifyCustomerId)).available,
+      ).toBe(100);
+      expect((await zeroRewardCandidates(null)).customers).toEqual([]);
+      expect(
+        (await applyPilotCustomer(p.customer, p.id, p.fingerprint, id))
+          .alreadyApplied,
+      ).toBe(true);
+      expect((await counts()).accounts).toBe(1);
+      expect((await counts()).imports).toBe(1);
+      expect(state.mail).not.toHaveBeenCalled();
+      expect(state.shop.mock.calls.every(([q]) => q.startsWith("query "))).toBe(
+        true,
+      );
+    });
+    it("keeps recent earnings pending and leaves draft/refund/redemption evidence unapproved", async () => {
+      const id = await preparedAccount();
+      const recent = raw();
+      recent.transactions = [
+        {
+          kind: "SALE",
+          status: "SUCCESS",
+          processedAt: new Date().toISOString(),
+        },
+      ];
+      const draft = raw("gid://shopify/Order/43");
+      draft.sourceName = "shopify_draft_order";
+      const cancelled = raw("gid://shopify/Order/44");
+      cancelled.cancelledAt = new Date().toISOString();
+      orders = [recent, draft, cancelled];
+      const p = (await previewZeroRewardAccount(id)).preview!;
+      expect(p.repair).toMatchObject({
+        available: 0,
+        pending: 100,
+        actionable: true,
+      });
+      expect(p.repair!.reasons.join(" ")).toContain(
+        "need retail, refund or evidence review",
+      );
+      await applyPilotCustomer(p.customer, p.id, p.fingerprint, id);
+      expect(
+        (await walletTotals(sql, customer.shopifyCustomerId)).available,
+      ).toBe(0);
+      const saved =
+        await sql`SELECT id,authorised FROM gyvft_reward_orders ORDER BY id`;
+      expect(saved.find((r) => r.id === draft.id)?.authorised).toBe(false);
+      expect(saved.find((r) => r.id === cancelled.id)?.authorised).toBe(false);
+    });
+    it("rejects a nonzero account, missing account, stale zero preview and cross-account receipt", async () => {
+      const id = await preparedAccount();
+      await expect(
+        previewPilotCustomer(customer, randomUUID()),
+      ).rejects.toThrow("same existing active");
+      const p = (await previewZeroRewardAccount(id)).preview!;
+      const ordinary = await previewPilotCustomer(customer);
+      await applyPilotCustomer(customer, ordinary.id, ordinary.fingerprint);
+      await expect(
+        applyPilotCustomer(p.customer, p.id, p.fingerprint, id),
+      ).rejects.toThrow("no longer has a zero");
+      await expect(previewZeroRewardAccount(id)).rejects.toThrow(
+        "no longer has a zero",
+      );
+      await expect(
+        applyPilotCustomer(
+          customer,
+          ordinary.id,
+          ordinary.fingerprint,
+          randomUUID(),
+        ),
+      ).rejects.toThrow("another account");
+      expect((await counts()).imports).toBe(1);
+    });
+    it("recalculates authorised missing earnings while preserving spent and manual deductions", async () => {
+      const id = await preparedAccount(),
+        ordinary = await previewPilotCustomer(customer);
+      await applyPilotCustomer(customer, ordinary.id, ordinary.fingerprint);
+      await sql`ALTER TABLE gyvft_reward_lots ADD COLUMN IF NOT EXISTS removed integer NOT NULL DEFAULT 0`;
+      await sql`UPDATE gyvft_reward_lots SET earned=0,spent=20,removed=30`;
+      const p = (await previewZeroRewardAccount(id)).preview!;
+      expect(p.repair).toMatchObject({ available: 50, actionable: true });
+      expect(p.repair!.reasons.join(" ")).toContain("deductions are preserved");
+      await applyPilotCustomer(p.customer, p.id, p.fingerprint, id);
+      expect(
+        (await walletTotals(sql, customer.shopifyCustomerId)).available,
+      ).toBe(50);
+      const [lot] = await sql`SELECT spent,removed FROM gyvft_reward_lots`;
+      expect(lot).toMatchObject({ spent: 20, removed: 30 });
+    });
+    it("binds zero previews to spent/held/removed lots, even if the balance stays zero", async () => {
+      const id = await preparedAccount(),
+        ordinary = await previewPilotCustomer(customer);
+      await applyPilotCustomer(customer, ordinary.id, ordinary.fingerprint);
+      await sql`UPDATE gyvft_reward_lots SET spent=100`;
+      const p = (await previewZeroRewardAccount(id)).preview!;
+      expect(p.repair!.available).toBe(0);
+      await sql`UPDATE gyvft_reward_lots SET spent=101`;
+      await expect(
+        applyPilotCustomer(p.customer, p.id, p.fingerprint, id),
+      ).rejects.toThrow("changed after the check");
+      expect((await counts()).imports).toBe(1);
+    });
+    it("does not invent a match for missing or ambiguous native customer emails", async () => {
+      const id = await preparedAccount(),
+        normal = state.shop.getMockImplementation()!;
+      state.shop.mockImplementation(async (q: string, v: unknown) =>
+        q.includes("GYVFTZeroRepairCustomer")
+          ? { customers: { nodes: [], pageInfo: { hasNextPage: false } } }
+          : normal(q, v),
+      );
+      expect((await previewZeroRewardAccount(id)).preview).toBeNull();
+      expect((await counts()).wallets).toBe(0);
+      state.shop.mockImplementation(async (q: string, v: unknown) =>
+        q.includes("GYVFTZeroRepairCustomer")
+          ? {
+              customers: {
+                nodes: [1, 2].map((n) => ({
+                  id: `gid://shopify/Customer/${n}`,
+                  defaultEmailAddress: { emailAddress: customer.email },
+                })),
+                pageInfo: { hasNextPage: false },
+              },
+            }
+          : normal(q, v),
+      );
+      await expect(previewZeroRewardAccount(id)).rejects.toThrow(
+        "ambiguous or incomplete",
+      );
+      expect((await counts()).wallets).toBe(0);
+    });
+    it("paginates only active zero accounts and excludes demo and positive balances", async () => {
+      const id = await preparedAccount(),
+        p = await previewPilotCustomer(customer);
+      await applyPilotCustomer(customer, p.id, p.fingerprint);
+      for (let n = 0; n < 27; n++)
+        await sql`INSERT INTO gyvft_customer_accounts(email,password_hash) VALUES(${`zero-${n}@example.test`},'hash')`;
+      await sql`INSERT INTO gyvft_customer_accounts(id,email,password_hash) VALUES(${demoAccountIds[0]},'fictional-demo@example.test','hash')`;
+      await sql`INSERT INTO gyvft_customer_accounts(email,password_hash,is_active) VALUES('inactive@example.test','hash',false)`;
+      const first = await zeroRewardCandidates(null),
+        last = await zeroRewardCandidates(first.after);
+      expect(first.customers).toHaveLength(25);
+      expect(last.customers).toHaveLength(2);
+      expect(last.after).toBeNull();
+      expect(
+        [...first.customers, ...last.customers].some(
+          (c) => c.accountId === id || demoAccountIds.includes(c.accountId),
+        ),
+      ).toBe(false);
+      expect(
+        new Set([...first.customers, ...last.customers].map((c) => c.accountId))
+          .size,
+      ).toBe(27);
+    });
+    it("requires operator auth, same origin and explicit confirmation for zero repair API", async () => {
+      const request = (body: unknown, secret?: string, origin?: string) =>
+        new Request("http://localhost/api/operations/rewards", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(secret ? { "x-setup-secret": secret } : {}),
+            ...(origin ? { origin } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+      expect(
+        (await REWARDS_POST(request({ op: "zero_customers" }))).status,
+      ).toBe(401);
+      expect(
+        (
+          await REWARDS_POST(
+            request(
+              { op: "zero_customers" },
+              "pilot-local-fixture-only",
+              "https://foreign.test",
+            ),
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await REWARDS_POST(
+            request(
+              {
+                op: "zero_apply",
+                accountId: randomUUID(),
+                customer,
+                id: randomUUID(),
+                fingerprint: "a".repeat(64),
+              },
+              "pilot-local-fixture-only",
+            ),
+          )
+        ).status,
+      ).toBe(400);
+      const r = await REWARDS_POST(
+        request({ op: "zero_customers" }, "pilot-local-fixture-only"),
+      );
+      expect(r.status).toBe(200);
+      expect(r.headers.get("cache-control")).toContain("no-store");
     });
     it("checks the real transaction and rolls back all staged rows", async () => {
       const before = await counts();
