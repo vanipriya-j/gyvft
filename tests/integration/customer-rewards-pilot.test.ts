@@ -260,6 +260,32 @@ describe.skipIf(!uri)(
         share_profile: true,
       });
     });
+    it("rejects an email or account already used by another native rewards wallet", async () => {
+      await sql`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES(${other.shopifyCustomerId},${customer.email})`;
+      const before = await counts();
+      await expect(previewPilotCustomer(customer)).rejects.toThrow(
+        "Another rewards wallet",
+      );
+      expect(await counts()).toEqual(before);
+      const [account] =
+        await sql`INSERT INTO gyvft_customer_accounts(email,password_hash) VALUES(${customer.email},'existing-hash') RETURNING id`;
+      await sql`UPDATE gyvft_reward_wallets SET email=${other.email},account_id=${account.id}`;
+      await expect(previewPilotCustomer(customer)).rejects.toThrow(
+        "Another rewards wallet",
+      );
+      expect(
+        (await sql`SELECT count(*)::int AS n FROM gyvft_reward_orders`)[0].n,
+      ).toBe(0);
+    });
+    it("rejects an existing account linked to a different native customer", async () => {
+      await sql`ALTER TABLE gyvft_customer_accounts ADD COLUMN IF NOT EXISTS shopify_customer_id text`;
+      await sql`INSERT INTO gyvft_customer_accounts(email,password_hash,shopify_customer_id) VALUES(${customer.email},'existing-hash',${other.shopifyCustomerId})`;
+      const before = await counts();
+      await expect(previewPilotCustomer(customer)).rejects.toThrow(
+        "already linked to another Aarla customer",
+      );
+      expect(await counts()).toEqual(before);
+    });
     it("does not approve another customer’s eligible historical order", async () => {
       await sql`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES(${other.shopifyCustomerId},${other.email})`;
       await sql`INSERT INTO gyvft_reward_orders(id,customer_id,email,created_at,paid_at,updated_at,classification,reason,eligible_paise,snapshot_hash,is_historical) VALUES('gid://shopify/Order/99',${other.shopifyCustomerId},${other.email},'2026-01-01','2026-01-01','2026-01-01','d2c','Other fixture',500000,'outside',true)`;

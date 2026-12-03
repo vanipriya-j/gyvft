@@ -10,6 +10,11 @@ const customers = [
     email: "second@example.test",
     name: "Second customer",
   },
+  ...Array.from({ length: 48 }, (_, index) => ({
+    shopifyCustomerId: `gid://shopify/Customer/${44 + index}`,
+    email: `selected-${index + 3}@example.test`,
+    name: `Selected customer ${index + 3}`,
+  })),
 ];
 for (const width of [390, 1440])
   test(`customer test review and retry at ${width}px`, async ({ page }) => {
@@ -29,10 +34,29 @@ for (const width of [390, 1440])
             ok: true,
             result: {
               enabled: false,
-              scope: "all",
+              collection: "gid://shopify/Collection/1",
             },
           },
         });
+      if (body.op === "prepared") {
+        const from = body.after ? 2 : 0,
+          to = body.after ? 50 : 2;
+        return route.fulfill({
+          json: {
+            ok: true,
+            result: {
+              batchId: "outreach-next-50-2026-12-03",
+              total: 50,
+              matches: customers.slice(from, to).map((customer, index) => ({
+                rank: from + index + 1,
+                customer,
+              })),
+              more: !body.after,
+              after: body.after ? null : "page-2",
+            },
+          },
+        });
+      }
       if (body.op === "preview")
         return route.fulfill({
           json: {
@@ -81,14 +105,10 @@ for (const width of [390, 1440])
     await page
       .getByLabel("Operations setup secret")
       .fill("local-fictional-secret");
-    await page.getByLabel("Selected customers JSON").setInputFiles({
-      name: "fictional.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(customers)),
-    });
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
     await page
       .getByRole("button", {
-        name: "Check selected customers · no changes saved",
+        name: "Check prepared 50 customers",
       })
       .click();
     await expect(page.getByRole("status")).toContainText(
@@ -98,7 +118,7 @@ for (const width of [390, 1440])
       page.getByRole("button", { name: "Apply reviewed customers & rewards" }),
     ).toBeDisabled();
     await expect(page.locator("caption")).toContainText(
-      "40 proposed available points",
+      "1000 proposed available points",
     );
     await page.getByRole("checkbox").check();
     await page
@@ -114,9 +134,9 @@ for (const width of [390, 1440])
       "Selected customers saved",
     );
     expect(applied).toEqual([
-      "first@example.test",
-      "second@example.test",
-      "second@example.test",
+      customers[0].email,
+      customers[1].email,
+      ...customers.slice(1).map((c) => c.email),
     ]);
     await expect(
       page.getByRole("button", { name: "Apply reviewed customers & rewards" }),
@@ -137,50 +157,50 @@ test("real unauthenticated production-build endpoint rejects writes", async ({
   });
   expect(response.status()).toBe(401);
   expect(response.headers()["cache-control"]).toContain("no-store");
+  const prepared = await request.post("/api/operations/customer-pilot", {
+    data: { op: "prepared" },
+  });
+  expect(prepared.status()).toBe(401);
+  expect(await prepared.text()).not.toContain("matches");
 });
 
-for (const width of [390, 1440])
-  test(`Operations rewards needs no collection at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    const saved: Record<string, unknown>[] = [];
-    await page.route("**/api/operations/requests", (route) =>
-      route.fulfill({ json: { ok: true, requests: [], snapshot: null } }),
-    );
-    await page.route("**/api/operations/rewards", (route) => {
-      const body = route.request().postDataJSON();
-      if (body.op === "settings") saved.push(body);
-      return route.fulfill({
-        json: {
-          ok: true,
-          installed: true,
-          settings: { enabled: !!body.enabled, collection_id: null },
-          totals: { orders: 0, review: 0, historical: 0 },
-          wallets: { wallets: 0, verified: 0 },
-          liability: { points: 0, reserved: 0 },
-          review: [],
-          uncertain: [],
-          imports: [],
-        },
-      });
+test("incomplete prepared batch cannot progress to an account or reward apply", async ({
+  page,
+}) => {
+  const operations: string[] = [];
+  await page.route("**/api/operations/customer-pilot", async (route) => {
+    const body = route.request().postDataJSON();
+    operations.push(body.op);
+    return route.fulfill({
+      json: {
+        ok: true,
+        result:
+          body.op === "status"
+            ? {}
+            : {
+                batchId: "outreach-next-50-2026-12-03",
+                total: 50,
+                matches: customers
+                  .slice(0, 49)
+                  .map((customer, index) => ({ rank: index + 1, customer })),
+                more: false,
+                after: null,
+              },
+      },
     });
-    await page.goto("/operations/rewards");
-    await page
-      .getByLabel("Operator secret", { exact: true })
-      .fill("fictional-local-operator");
-    await page.getByRole("button", { name: "Open customer desk" }).click();
-    await expect(
-      page.getByText(
-        "Rewards apply across Aarla products. No collection setup is needed.",
-      ),
-    ).toBeVisible();
-    await expect(page.getByLabel("Aarla retail collection ID")).toHaveCount(0);
-    await page.getByLabel("Enable new reward coupons").check();
-    await page.getByRole("button", { name: "Save programme settings" }).click();
-    await expect.poll(() => saved.length).toBe(1);
-    expect(saved[0]).toEqual({ op: "settings", enabled: true });
-    expect(errors).toEqual([]);
   });
+  await page.goto("/setup/customer-pilot");
+  await page
+    .getByLabel("Operations setup secret")
+    .fill("local-fictional-secret");
+  await page
+    .getByRole("button", { name: "Check prepared 50 customers" })
+    .click();
+  await expect(page.getByRole("status")).toContainText(
+    "Only 49 of the prepared 50",
+  );
+  await expect(
+    page.getByRole("button", { name: "Apply reviewed customers & rewards" }),
+  ).toHaveCount(0);
+  expect(operations).toEqual(["status", "prepared"]);
+});

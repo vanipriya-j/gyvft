@@ -8,16 +8,15 @@ const customer = {
   email: "rema@example.test",
   setup_pending: true,
 };
-it("puts the twenty-customer mention at the end and uses the prepared account email", () => {
+it("introduces the benefits without an outdated cohort claim and uses the prepared email", () => {
   const intro = customerWhatsAppMessage("introduction", customer);
   expect(intro).toMatch(/^Hello Rema!/);
   expect(intro).toContain("Thank you");
   expect(intro).toContain("Aarla Rewards");
   expect(intro).toContain("One place for all your gifting");
   expect(intro).not.toContain("chosen");
-  expect(intro.indexOf("20 Aarla")).toBeGreaterThan(
-    intro.indexOf("gifting requirements"),
-  );
+  expect(intro).not.toContain("20 Aarla");
+  expect(intro).toContain("I’ll send your invitation shortly!");
   expect(customerWhatsAppMessage("signup", customer)).toContain(customer.email);
   expect(customerWhatsAppMessage("signup", customer)).not.toContain(
     "mode=signup",
