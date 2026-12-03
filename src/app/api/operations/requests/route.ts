@@ -1,3 +1,4 @@
+import { operationsHandler } from "@/lib/operations/access";
 import {
   circleOrganisationDirectory,
   verifyCircleOrganisation,
@@ -25,7 +26,6 @@ import {
   customerSortKey,
   customerSortDirection,
 } from "@/lib/customer/operations-customer-model";
-import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import {
   mutatePilot,
@@ -83,7 +83,7 @@ const reply = (body: unknown, status = 200) =>
     status,
     headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
   });
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -99,11 +99,6 @@ export async function POST(request: Request) {
       429,
     );
   }
-  if (!validSetupSecret(request.headers.get("x-setup-secret")))
-    return reply(
-      { ok: false, message: "Operator access could not be verified." },
-      401,
-    );
   try {
     const reader = request.body?.getReader();
     if (!reader) return reply({ ok: false, message: "Missing action." }, 400);
@@ -546,3 +541,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = operationsHandler("requests", handle);

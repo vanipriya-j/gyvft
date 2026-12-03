@@ -1,7 +1,7 @@
+import { operationsHandler } from "@/lib/operations/access";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { completeDemoCircles } from "@/lib/customer/circle-demo";
 import { CircleError } from "@/lib/customer/circle-model";
@@ -20,7 +20,7 @@ const reply = (body: unknown, status = 200) =>
       "X-Content-Type-Options": "nosniff",
     },
   });
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -39,11 +39,6 @@ export async function POST(request: Request) {
       429,
     );
   }
-  if (!validSetupSecret(request.headers.get("x-setup-secret")))
-    return reply(
-      { ok: false, message: "Operator access could not be verified." },
-      401,
-    );
   if (!process.env.DATABASE_URL)
     return reply(
       { ok: false, message: "The database connection is unavailable." },
@@ -117,3 +112,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = operationsHandler("demo-circles", handle);

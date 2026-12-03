@@ -1,9 +1,9 @@
+import { operationsHandler } from "@/lib/operations/access";
 import { CircleError } from "@/lib/customer/circle-model";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { validSetupSecret } from "@/lib/security/setup-secret";
 import { assertPublicFormRateLimit } from "@/lib/security/memory-guards";
 import { DemoSeedConflict, seedCustomerDemos } from "@/lib/customer/demo-seed";
 import { logger } from "@/lib/logging/logger";
@@ -14,7 +14,7 @@ const reply = (body: unknown, status = 200) =>
     status,
     headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
   });
-export async function POST(request: Request) {
+async function handle(request: Request) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -33,11 +33,6 @@ export async function POST(request: Request) {
       429,
     );
   }
-  if (!validSetupSecret(request.headers.get("x-setup-secret")))
-    return reply(
-      { ok: false, message: "Operator access could not be verified." },
-      401,
-    );
   if (!process.env.DATABASE_URL)
     return reply(
       { ok: false, message: "The database connection is unavailable." },
@@ -98,3 +93,5 @@ export async function POST(request: Request) {
 const input = z
   .object({ password: z.string().min(8).max(128), confirm: z.literal(true) })
   .strict();
+
+export const POST = operationsHandler("demo-data", handle);

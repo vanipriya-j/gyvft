@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { operationsAccessFile } from "@/lib/database/operations-access-activation";
 import type { Sql } from "postgres";
 const { files, read } = vi.hoisted(() => ({ files: vi.fn(), read: vi.fn() }));
 vi.mock("fs/promises", () => ({ readdir: files, readFile: read }));
@@ -52,6 +53,18 @@ describe("database migrations", () => {
     read.mockImplementation(async (p: string) =>
       p.endsWith("001_first.sql") ? "FIRST SQL" : "SECOND SQL",
     );
+  });
+  it("keeps staff access in a dedicated pinned scope and rejects changed SQL before a transaction", async () => {
+    expect(await migrationFiles("operations-access")).toEqual([
+      operationsAccessFile,
+    ]);
+    const { sql, tx, begin } = connection();
+    read.mockResolvedValue("ALTERED UNREVIEWED OPERATIONS SQL");
+    await expect(
+      runPendingMigrations(sql, undefined, "operations-access"),
+    ).rejects.toThrow("differs from the reviewed version");
+    expect(begin).not.toHaveBeenCalled();
+    expect(tx.unsafe).not.toHaveBeenCalled();
   });
   it("accepts only packaged migration filenames and sorts them", async () => {
     expect(await migrationFiles()).toEqual(["001_first.sql", "002_second.sql"]);

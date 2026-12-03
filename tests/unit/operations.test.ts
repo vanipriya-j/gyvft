@@ -1,3 +1,9 @@
+// These fixtures represent the existing pre-team schema; keep real legacy-secret identity checks.
+// Named sessions and durable audit writes are exercised against SQL in operations-access.test.ts.
+vi.mock("@/lib/operations/session", async (original) => ({
+  ...(await original<typeof import("@/lib/operations/session")>()),
+  operationsAccessReady: async () => false,
+}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetMemoryGuardsForTests } from "@/lib/security/memory-guards";
 const { sql, getSql, json } = vi.hoisted(() => ({

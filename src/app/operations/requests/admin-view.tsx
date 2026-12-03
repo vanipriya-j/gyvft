@@ -1,4 +1,5 @@
 "use client";
+import type { OperationsActor } from "@/lib/operations/model";
 import { AarlaSavingsConnection } from "@/components/operations/aarla-savings";
 import { CircleOrganisations } from "@/components/operations/circle-organisations";
 import type { circleOrganisationDirectory } from "@/lib/customer/circles";
@@ -192,6 +193,9 @@ export function B2CAdmin({
   const secret = useRef(""),
     lock = useRef(false),
     retry = useRef<{ key: string; id: string } | null>(null);
+  const [staffActor, setStaffActor] = useState<OperationsActor | null>(null),
+    [teamEnabled, setTeamEnabled] = useState(false),
+    [loginReturnTo, setLoginReturnTo] = useState("/operations");
   const [unlocked, setUnlocked] = useState(false),
     [analyticsRevision, setAnalyticsRevision] = useState(0),
     [rewardSearch, setRewardSearch] = useState(""),
@@ -286,6 +290,53 @@ export function B2CAdmin({
       );
     return data;
   }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/operations/auth", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((r) => r.json())
+      .then(async (session) => {
+        if (controller.signal.aborted) return;
+        if (!session.ok)
+          throw Error(session.message || "Operations sign-in is unavailable.");
+        setLoginReturnTo(location.pathname + location.search);
+        setTeamEnabled(!!session.installed);
+        if (!session.actor) return;
+        setBusy(true);
+        const data = await post(
+          { op: initialId || initialArea === "worklist" ? "list" : "snapshot" },
+          "",
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setStaffActor(session.actor);
+        setRows(data.requests || []);
+        setSnapshot(data.snapshot || null);
+        setShopify(data.shopifyConfigured);
+        setArea(
+          session.actor.role === "operator" &&
+            ["settings", "campaigns"].includes(initialArea)
+            ? "dashboard"
+            : initialId
+              ? "worklist"
+              : initialArea,
+        );
+        setUnlocked(true);
+        if (initialId) await open(initialId);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted && e.name !== "AbortError")
+          setMessage(e.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBusy(false);
+      });
+    return () => controller.abort();
+    // Session discovery runs once per Operations entry; individual reads have their own abort guards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post, initialArea, initialId]);
   const customerPost = useCallback(
     (body: Record<string, unknown>, signal?: AbortSignal) =>
       post(body, secret.current, signal),
@@ -637,6 +688,16 @@ export function B2CAdmin({
         </div>
         {unlocked && (
           <div className="app-actions mt-0">
+            <span className="text-sm">
+              {staffActor
+                ? `${staffActor.name} · ${staffActor.username}`
+                : "Owner recovery access"}
+            </span>
+            {(!staffActor || staffActor.role === "owner") && (
+              <Link href="/operations/team" className="app-button">
+                Team & activity
+              </Link>
+            )}
             <button
               disabled={busy || !hydrated}
               className="app-button"
@@ -647,7 +708,20 @@ export function B2CAdmin({
             </button>
             <button
               className="app-button"
-              onClick={() => {
+              onClick={async () => {
+                if (staffActor) {
+                  try {
+                    await fetch("/api/operations/auth", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ op: "logout" }),
+                    });
+                  } catch {
+                    setMessage("Sign-out could not be confirmed. Try again.");
+                    return;
+                  }
+                }
+                setStaffActor(null);
                 readAbort.current?.abort();
                 readSequence.current++;
                 secret.current = "";
@@ -675,71 +749,104 @@ export function B2CAdmin({
         {busy && unlocked ? "Working… please wait." : ""}
       </span>
       {!unlocked ? (
-        <form
-          className="app-panel mx-auto max-w-md"
-          onSubmit={(event) =>
-            form(async (d) => {
-              setBusy(true);
-              try {
-                const value = String(d.get("secret"));
-                const data = await post(
-                  {
-                    op:
-                      initialId || initialArea === "worklist"
-                        ? "list"
-                        : "snapshot",
-                  },
-                  value,
-                );
-                secret.current = value;
-                setRows(data.requests || []);
-                setSnapshot(data.snapshot || null);
-                setShopify(data.shopifyConfigured);
-                setArea(initialId ? "worklist" : initialArea);
-                setUnlocked(true);
-                if (initialId) await open(initialId);
-              } catch (e) {
-                setMessage((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            })(event)
-          }
-        >
-          <h2>Operator access</h2>
-          <Field
-            name="secret"
-            label="Operator secret"
-            type="password"
-            required
-          />
-          <button
-            className="app-button primary mt-4"
-            disabled={busy || !hydrated}
-          >
-            {busy ? "Opening…" : "Open customer desk"}
-          </button>
-          <p className="app-note">
-            Team access is separate from customer accounts. The secret stays in
-            this tab’s memory.
-          </p>
-        </form>
+        <div className="mx-auto w-full max-w-md">
+          {teamEnabled && (
+            <section className="app-panel mb-4">
+              <h2>Team sign in</h2>
+              <p className="mt-2 text-sm">
+                Use your own username and password.
+              </p>
+              <Link
+                className="app-button primary mt-4"
+                href={`/operations/login?next=${encodeURIComponent(loginReturnTo)}`}
+              >
+                Sign in to Operations
+              </Link>
+            </section>
+          )}
+          <details open={!teamEnabled}>
+            <summary className="mb-3 cursor-pointer text-sm">
+              Owner recovery access
+            </summary>
+            {teamEnabled ? (
+              <Link href="/operations/team" className="app-button">
+                Open owner recovery
+              </Link>
+            ) : (
+              <form
+                className="app-panel mx-auto max-w-md"
+                onSubmit={(event) =>
+                  form(async (d) => {
+                    setBusy(true);
+                    try {
+                      const value = String(d.get("secret"));
+                      const data = await post(
+                        {
+                          op:
+                            initialId || initialArea === "worklist"
+                              ? "list"
+                              : "snapshot",
+                        },
+                        value,
+                      );
+                      secret.current = value;
+                      setRows(data.requests || []);
+                      setSnapshot(data.snapshot || null);
+                      setShopify(data.shopifyConfigured);
+                      setArea(initialId ? "worklist" : initialArea);
+                      setUnlocked(true);
+                      if (initialId) await open(initialId);
+                    } catch (e) {
+                      setMessage((e as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  })(event)
+                }
+              >
+                <h2>Operator access</h2>
+                <Field
+                  name="secret"
+                  label="Operator secret"
+                  type="password"
+                  required
+                />
+                <button
+                  className="app-button primary mt-4"
+                  disabled={busy || !hydrated}
+                >
+                  {busy ? "Opening…" : "Open customer desk"}
+                </button>
+                <p className="app-note">
+                  Owner recovery only. Teammates sign in with individual
+                  usernames and passwords.
+                </p>
+              </form>
+            )}
+          </details>
+        </div>
       ) : (
         <div className="app-nav-grid">
           <aside className="app-side ops-side" aria-label="Operations areas">
-            {menu.map(([key, label]) => {
-              const Icon = menuIcons[key];
-              return (
-                <button
-                  key={key}
-                  disabled={actionLocked || !hydrated}
-                  aria-current={area === key ? "page" : undefined}
-                  onClick={() => void navigate(key)}
-                >
-                  <Icon size={17} strokeWidth={1.7} /> {label}
-                </button>
-              );
-            })}
+            {menu
+              .filter(
+                ([key]) =>
+                  staffActor?.role !== "operator" ||
+                  !["settings", "campaigns"].includes(key),
+              )
+              .map(([key, label]) => {
+                const Icon = menuIcons[key];
+                return (
+                  <button
+                    key={key}
+                    disabled={actionLocked || !hydrated}
+                    aria-current={area === key ? "page" : undefined}
+                    onClick={() => void navigate(key)}
+                  >
+                    <Icon size={17} strokeWidth={1.7} /> {label}
+                  </button>
+                );
+              })}
           </aside>
           <section className="min-w-0">
             <label className="app-mobile-ops">
@@ -750,11 +857,17 @@ export function B2CAdmin({
                 value={area}
                 onChange={(e) => void navigate(e.target.value)}
               >
-                {menu.map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
+                {menu
+                  .filter(
+                    ([key]) =>
+                      staffActor?.role !== "operator" ||
+                      !["settings", "campaigns"].includes(key),
+                  )
+                  .map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
               </select>
             </label>
             {area === "dashboard" && (
@@ -2257,6 +2370,7 @@ export function B2CAdmin({
             )}
             {area === "rewards" && (
               <RewardsDesk
+                ownerAccess={!staffActor || staffActor.role === "owner"}
                 key={analyticsRevision}
                 post={rewardsPost}
                 initialSearch={rewardSearch}

@@ -6,7 +6,7 @@ import {
 import { demoProjectContext } from "@/lib/customer/demo-feature-context";
 import { getSql } from "@/lib/database/client";
 import { getCustomerAccount } from "@/lib/customer/session";
-import { validSetupSecret } from "@/lib/security/setup-secret";
+import { operationsReadAccess } from "@/lib/operations/session";
 import { uuidPattern } from "@/lib/customer/model";
 import { operationsIntakeReady } from "@/lib/customer/operations-intake";
 import { agentOperationsReady } from "@/lib/customer/agent-operations";
@@ -32,7 +32,7 @@ export async function GET(
     ].includes(kind)
   )
     return new Response(null, { status: 404 });
-  const operator = validSetupSecret(request.headers.get("x-setup-secret"));
+  const operator = await operationsReadAccess(request);
   const account = operator ? null : await getCustomerAccount();
   if (!operator && !account && kind !== "moment")
     return new Response(null, { status: 404 });
