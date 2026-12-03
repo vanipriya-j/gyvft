@@ -11,6 +11,11 @@ import {
 } from "@/lib/customer/operations-intake";
 import { recordCustomerEvent } from "@/lib/customer/observability";
 import { AppError } from "@/lib/errors/app-error";
+import { accountMergeInput } from "@/lib/customer/account-merge-model";
+import {
+  previewAccountMerge,
+  applyAccountMerge,
+} from "@/lib/customer/account-merge";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const reply = (body: unknown, status = 200) =>
@@ -46,6 +51,31 @@ export async function POST(request: Request) {
       .parse(await customerJson(request, 4 * 1024 * 1024));
     if (body.op === "status")
       return reply({ ok: true, installed: await operationsIntakeReady() });
+    if (body.op === "merge_preview") {
+      const command = z
+        .object({ op: z.literal("merge_preview"), input: accountMergeInput })
+        .strict()
+        .parse(body);
+      return reply({
+        ok: true,
+        preview: await previewAccountMerge(command.input),
+      });
+    }
+    if (body.op === "merge_apply") {
+      const command = z
+        .object({
+          op: z.literal("merge_apply"),
+          input: accountMergeInput,
+          token: z.string().min(20).max(4096),
+          confirm: z.literal(true),
+        })
+        .strict()
+        .parse(body);
+      return reply({
+        ok: true,
+        ...(await applyAccountMerge(command.input, command.token)),
+      });
+    }
     if (body.op === "customers")
       return reply({
         ok: true,

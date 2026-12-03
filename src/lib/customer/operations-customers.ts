@@ -1,4 +1,5 @@
 import "server-only";
+import { mergedAccountFilter } from "./account-merge-records";
 import { withTransaction } from "@/lib/database/client";
 import { AppError } from "@/lib/errors/app-error";
 import { intakeAccessFor } from "./operations-intake";
@@ -31,6 +32,7 @@ export async function operationsCustomerAccounts(
     const pattern = "%" + query.trim().replace(/[\\%_]/g, "\\$&") + "%";
     const [ready] =
       await tx`SELECT to_regclass('gyvft_reward_settings') IS NOT NULL AS ready`;
+    const mergedFilter = await mergedAccountFilter(tx);
     const order = {
       recent: "s.created_at",
       name: "lower(COALESCE(NULLIF(s.name,''),s.email))",
@@ -56,7 +58,7 @@ export async function operationsCustomerAccounts(
         FROM customer_projects WHERE customer_account_id=a.id AND is_draft=false
       ) g ON true
       ${tx.unsafe(sort.key === "points" && ready.ready ? rewardAccountAvailableJoin : "LEFT JOIN LATERAL (SELECT 0 AS sort_points) rewards ON true")}
-      WHERE (a.email ILIKE ${pattern} OR p.name ILIKE ${pattern}) AND (${rankIds}::uuid[] IS NULL OR a.id=ANY(${rankIds}::uuid[])))
+      WHERE (a.email ILIKE ${pattern} OR p.name ILIKE ${pattern}) AND (${rankIds}::uuid[] IS NULL OR a.id=ANY(${rankIds}::uuid[])) ${tx.unsafe(mergedFilter)})
       SELECT * FROM selected s ORDER BY ${tx.unsafe(order + " " + direction)},s.id DESC LIMIT 26 OFFSET ${ranked ? 0 : page * 25}`;
     const selected = rows.slice(0, 25),
       ids = selected.map((r) => String(r.id));
@@ -361,8 +363,9 @@ async function purchaseRanking(
   const ids = await withTransaction(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
     const pattern = "%" + query.trim().replace(/[\\%_]/g, "\\$&") + "%";
+    const mergedFilter = await mergedAccountFilter(tx);
     const rows =
-      await tx`SELECT a.id FROM gyvft_customer_accounts a LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id WHERE a.email ILIKE ${pattern} OR p.name ILIKE ${pattern} ORDER BY a.id LIMIT 1001`;
+      await tx`SELECT a.id FROM gyvft_customer_accounts a LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id WHERE (a.email ILIKE ${pattern} OR p.name ILIKE ${pattern}) ${tx.unsafe(mergedFilter)} ORDER BY a.id LIMIT 1001`;
     if (rows.length > 1000)
       throw new AppError(
         "CONFLICT",

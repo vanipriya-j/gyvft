@@ -8,6 +8,7 @@ import {
   type IntakePost,
 } from "./customer-intake";
 import { CustomerRewards } from "./customer-rewards";
+import { CustomerMerge } from "./customer-merge";
 import type {
   OperationsCustomerRow,
   PurchaseTotal,
@@ -140,6 +141,11 @@ export function CustomerScreen({
               />
             </div>
           )}
+          <CustomerMerge
+            customer={customer}
+            post={intakePost}
+            onMerged={onChanged}
+          />
         </div>
       )}
       {tab === "rewards" && (

@@ -36,12 +36,12 @@ export async function onboardingReport(raw: unknown) {
       EXISTS(SELECT 1 FROM gyvft_customer_setup_emails e WHERE e.account_id=a.id AND e.state='failed') AS invitation_failed
       FROM gyvft_customer_accounts a LEFT JOIN gyvft_customer_profiles p ON p.account_id=a.id
       LEFT JOIN gyvft_customer_onboarding o ON o.account_id=a.id
-      LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('id',id,'kind',kind,'state',state,'createdAt',created_at,'acceptedAt',accepted_at,'deliveredAt',delivered_at,'openedAt',opened_at,'clickedAt',clicked_at,'bouncedAt',bounced_at,'complainedAt',complained_at,'suppressedAt',suppressed_at,'failedAt',failed_at,'attempts',attempts) ORDER BY created_at DESC) AS messages,
-        bool_or(kind='invitation' AND accepted_at IS NOT NULL) AS invited,
-        bool_or(kind='invitation' AND delivered_at IS NOT NULL) AS delivered,bool_or(kind='invitation' AND opened_at IS NOT NULL) AS opened,
-        bool_or(kind='invitation' AND clicked_at IS NOT NULL) AS clicked,
-        bool_or(kind='invitation' AND (bounced_at IS NOT NULL OR complained_at IS NOT NULL OR suppressed_at IS NOT NULL)) AS bounced,
-        max(created_at) FILTER(WHERE kind='invitation') AS invited_at
+      LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('id',id,'kind',kind,'recipient',recipient,'state',state,'createdAt',created_at,'acceptedAt',accepted_at,'deliveredAt',delivered_at,'openedAt',opened_at,'clickedAt',clicked_at,'bouncedAt',bounced_at,'complainedAt',complained_at,'suppressedAt',suppressed_at,'failedAt',failed_at,'attempts',attempts) ORDER BY created_at DESC) AS messages,
+        bool_or(kind='invitation' AND recipient=a.email AND accepted_at IS NOT NULL) AS invited,
+        bool_or(kind='invitation' AND recipient=a.email AND delivered_at IS NOT NULL) AS delivered,bool_or(kind='invitation' AND recipient=a.email AND opened_at IS NOT NULL) AS opened,
+        bool_or(kind='invitation' AND recipient=a.email AND clicked_at IS NOT NULL) AS clicked,
+        bool_or(kind='invitation' AND recipient=a.email AND (bounced_at IS NOT NULL OR complained_at IS NOT NULL OR suppressed_at IS NOT NULL)) AS bounced,
+        max(created_at) FILTER(WHERE kind='invitation' AND recipient=a.email) AS invited_at
         FROM gyvft_customer_mail WHERE account_id=a.id) m ON true
       WHERE a.is_active AND (o.ready_at>=${since}::timestamptz OR m.invited_at>=${since}::timestamptz OR EXISTS(SELECT 1 FROM gyvft_operations_intakes i WHERE i.account_id=a.id AND i.created_account AND i.created_at>=${since}::timestamptz))
       ORDER BY COALESCE(m.invited_at,o.ready_at,a.created_at) DESC,a.id LIMIT 10001`;
@@ -123,6 +123,7 @@ export async function onboardingReport(raw: unknown) {
 }
 export type MailSummary = {
   id: string;
+  recipient?: string;
   kind: string;
   state: string;
   createdAt: string;
