@@ -83,9 +83,9 @@ it("changed SQL and missing prerequisites fail before any SQL is applied", async
   ).rejects.toThrow("differs from the reviewed");
   expect(changed.begin).not.toHaveBeenCalled();
 });
-it("advertises all 15 tools with accurate granular scopes and file parameters", () => {
-  expect(mcpTools).toHaveLength(15);
-  expect(new Set(mcpTools.map((t) => t.name)).size).toBe(15);
+it("advertises all 16 tools with accurate granular scopes and file parameters", () => {
+  expect(mcpTools).toHaveLength(16);
+  expect(new Set(mcpTools.map((t) => t.name)).size).toBe(16);
   for (const tool of operationTools) {
     expect(mcpScopes).toContain(tool.securitySchemes[0].scopes[0]);
     expect(tool._meta.securitySchemes).toEqual(tool.securitySchemes);

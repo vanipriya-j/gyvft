@@ -1,3 +1,4 @@
+import { confirmedOutreach } from "@/lib/customer/confirmed-outreach";
 import { operationsHandler } from "@/lib/operations/access";
 import {
   circleOrganisationDirectory,
@@ -173,6 +174,11 @@ async function handle(request: Request) {
       const { op, ...input } = raw;
       void op;
       return reply({ ok: true, ...(await connectEmailReports(input)) });
+    }
+    if (raw.op === "confirmed_outreach") {
+      const { op, ...input } = raw;
+      void op;
+      return reply({ ok: true, report: await confirmedOutreach(input) });
     }
     if (raw.op === "onboarding_report") {
       const { op, ...input } = raw;

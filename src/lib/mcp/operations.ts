@@ -1,3 +1,7 @@
+import {
+  confirmedOutreach,
+  confirmedOutreachInput,
+} from "@/lib/customer/confirmed-outreach";
 import "server-only";
 import { z } from "zod";
 import { getSql } from "@/lib/database/client";
@@ -69,6 +73,7 @@ const quoteItem = z
   .strict();
 const quoteKind = z.enum(["quote", "artwork"]);
 const schemas = {
+  list_confirmed_outreach: confirmedOutreachInput,
   get_gift_operations: z.object({ request_id: uuid }).strict(),
   find_customers: z
     .object({ query: z.string().trim().min(2).max(120) })
@@ -317,6 +322,7 @@ export async function callOperationTool(
   if (!schema) throw new AgentOperationsError("Unknown Operations tool.");
   // Each branch re-parses with its exact schema so transformations remain typed.
   const parsed = schema.parse(raw) as Record<string, unknown>;
+  if (name === "list_confirmed_outreach") return confirmedOutreach(parsed);
   if (name === "get_gift_operations")
     return giftOperations(parsed.request_id as string);
   if (name === "find_customers")
