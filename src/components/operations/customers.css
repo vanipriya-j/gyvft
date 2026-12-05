@@ -101,6 +101,125 @@
   align-items: center;
   white-space: nowrap;
 }
+.ops-customer-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ops-call-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.ops-call-contact {
+  margin-top: 14px;
+}
+.ops-call-dialog .app-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ops-call-templates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 18px;
+}
+.ops-call-templates button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ops-call-templates button[aria-pressed="true"] {
+  border-color: var(--olive);
+  background: color-mix(in srgb, var(--olive) 12%, var(--paper));
+}
+.ops-call-templates small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted-text);
+}
+.ops-call-loading,
+.ops-call-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.ops-call-saved {
+  color: #218c56;
+}
+.ops-call-evidence {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--muted-text);
+}
+.ops-call-script-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+}
+.ops-call-dialog h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ops-call-script {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.ops-call-script p + p {
+  margin-top: 12px;
+}
+.ops-call-products,
+.ops-call-history {
+  margin-top: 16px;
+  font-size: 12px;
+}
+.ops-call-products summary,
+.ops-call-history summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.ops-call-products ul,
+.ops-call-history ul {
+  margin-top: 8px;
+}
+.ops-call-products li,
+.ops-call-history li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ops-call-history li span {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted-text);
+}
+.ops-call-outcomes {
+  border-top: 1px solid var(--border);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.ops-call-outcomes > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ops-call-outcomes .app-button {
+  font-size: 12px;
+  min-height: 40px;
+}
 .ops-customer-email-action {
   display: contents;
 }

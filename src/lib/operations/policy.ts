@@ -1,4 +1,5 @@
 const requestReads = new Set([
+  "customer_outreach",
   "confirmed_outreach",
   "snapshot",
   "list",
@@ -18,6 +19,7 @@ const requestReads = new Set([
   "mcp_status",
 ]);
 const requestWrites = new Set([
+  "record_customer_outreach",
   "reply",
   "publish",
   "convert",

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { CustomerWhatsApp } from "./customer-whatsapp";
+import { CustomerOutreach } from "./customer-outreach";
 import {
   CustomerSetupEmail,
   OperationsCustomerIntake,
@@ -58,13 +59,21 @@ export function CustomerScreen({
           <h2>{customer.name || customer.email}</h2>
           <p>{customer.email}</p>
         </div>
-        <CustomerWhatsApp
-          customer={customer}
-          savedPhone={purchase?.phone}
-          phoneLoading={phoneLoading}
-          post={post}
-          onMarked={onWhatsAppMarked}
-        />
+        <div className="ops-person-contact">
+          <CustomerOutreach
+            accountId={customer.id}
+            name={customer.name || customer.email}
+            phone={purchase?.phone}
+            post={post}
+          />
+          <CustomerWhatsApp
+            customer={customer}
+            savedPhone={purchase?.phone}
+            phoneLoading={phoneLoading}
+            post={post}
+            onMarked={onWhatsAppMarked}
+          />
+        </div>
       </div>
       <nav className="ops-person-tabs" aria-label="Customer sections">
         {(["overview", "rewards", "gifts"] as const).map((t) => (

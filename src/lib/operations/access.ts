@@ -67,7 +67,7 @@ async function bodyData(
 }
 export function operationsHandler(
   area: string,
-  handler: (request: Request) => Promise<Response>,
+  handler: (request: Request, actor: OperationsActor) => Promise<Response>,
 ) {
   return async function POST(request: Request) {
     let auditId: string | undefined;
@@ -125,7 +125,7 @@ export function operationsHandler(
           403,
         );
       }
-      const response = await handler(request);
+      const response = await handler(request, actor);
       if (auditId) {
         const result = (await response
           .clone()

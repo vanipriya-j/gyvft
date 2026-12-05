@@ -1,4 +1,9 @@
 import { confirmedOutreach } from "@/lib/customer/confirmed-outreach";
+import {
+  customerCallOutreach,
+  recordCustomerCall,
+} from "@/lib/customer/call-outreach";
+import type { OperationsActor } from "@/lib/operations/model";
 import { operationsHandler } from "@/lib/operations/access";
 import {
   circleOrganisationDirectory,
@@ -84,7 +89,7 @@ const reply = (body: unknown, status = 200) =>
     status,
     headers: { "Cache-Control": "no-store", Pragma: "no-cache" },
   });
-async function handle(request: Request) {
+async function handle(request: Request, actor: OperationsActor) {
   try {
     assertPublicFormRateLimit({
       ip:
@@ -174,6 +179,18 @@ async function handle(request: Request) {
       const { op, ...input } = raw;
       void op;
       return reply({ ok: true, ...(await connectEmailReports(input)) });
+    }
+    if (
+      raw.op === "customer_outreach" ||
+      raw.op === "record_customer_outreach"
+    ) {
+      const { op, ...input } = raw;
+      if (op === "customer_outreach")
+        return reply({
+          ok: true,
+          outreach: await customerCallOutreach(input, actor),
+        });
+      return reply({ ok: true, ...(await recordCustomerCall(input, actor)) });
     }
     if (raw.op === "confirmed_outreach") {
       const { op, ...input } = raw;
