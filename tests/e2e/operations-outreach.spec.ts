@@ -195,7 +195,7 @@ for (const width of [390, 1440]) {
     const dialog = page.getByRole("dialog");
     await expect(
       dialog.getByRole("textbox", { name: "Message", exact: true }),
-    ).toHaveValue(/20 Aarla customers/);
+    ).toHaveValue(/I’d love for you to try it/);
     await expect(
       dialog.getByLabel("WhatsApp number", { exact: true }),
     ).toHaveValue("+919876543210");

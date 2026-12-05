@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Customer outreach calling desk — 5 December 2026
+
+Customers now offer Outreach from the row and profile: initial follow-up is due four full days after the first confirmed current-recipient invitation; order feedback requires a fully delivered native order 1–7 days old. Scripts use prior products, actual account setup and WhatsApp marks. The two existing Operations requests commands are explicitly operator-allowed; the common access wrapper passes its authenticated actor to the handler, so Kalai can read/record with her individual login. Private activity records retain outcome/template/basis and server-bound identity, with exact retry receipts and recent history. Native reads remain outside DB transactions and identity/window are rechecked before saving. No migration, real message, account provisioning or financial write accompanies deployment. See [calling workflow, eligibility and storage](CUSTOMER-CALL-OUTREACH.md).
+
 ## System-confirmed calling list — 5 December 2026
 
 The owner requested individual invitation evidence rather than manual cohort checks. MCP `list_confirmed_outreach` requires the existing `gyvft:operations:read` scope and returns current-recipient latest-invitation provider proof, delivery timestamps and explicit WhatsApp introduction sent marks when present. Active non-demo/non-merged accounts only; adverse mail outcomes and designated business holds are excluded. Strict keyset pagination is bounded to 50 and every page is read-only. The existing authenticated Operations requests API also supports `confirmed_outreach` for named staff. No migration, message, real customer change or financial write accompanies this release; existing two-scope connections must reauthorise Operations read. See [evidence, pagination and calling-document workflow](CONFIRMED-OUTREACH.md).

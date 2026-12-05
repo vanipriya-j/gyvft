@@ -10,6 +10,7 @@ import {
 import { CustomerScreen } from "./customer-screen";
 import "./customers.css";
 import { CustomerWhatsApp } from "./customer-whatsapp";
+import { CustomerOutreach } from "./customer-outreach";
 import { CustomerSetupEmail, type IntakePost } from "./customer-intake";
 import type { WhatsAppMessageKind } from "@/lib/customer/whatsapp-messages";
 import type {
@@ -394,38 +395,47 @@ export function OperationsCustomerTable({
                     )}
                   </td>
                   <td>
-                    <CustomerWhatsApp
-                      customer={c}
-                      savedPhone={purchases?.[c.id]?.phone}
-                      phoneLoading={!purchases && !purchaseError}
-                      post={post}
-                      onMarked={(kind, markedAt) =>
-                        markWhatsApp(c.id, kind, markedAt)
-                      }
-                      emailAction={
-                        c.setup_pending ? (
-                          <CustomerSetupEmail
-                            accountId={c.id}
-                            post={intakePost}
-                            compact
-                            alreadyAccepted={c.setup_email_state === "sent"}
-                            acceptedAt={c.setup_email_sent_at}
-                            retryRequestId={
-                              c.setup_email_state !== "sent"
-                                ? c.setup_email_request_id
-                                : undefined
-                            }
-                            onAccepted={() =>
-                              setAcceptedInvitations((current) => ({
-                                ...current,
-                                [c.id]: true,
-                              }))
-                            }
-                          />
-                        ) : undefined
-                      }
-                      compact
-                    />
+                    <div className="ops-customer-row-actions">
+                      <CustomerWhatsApp
+                        customer={c}
+                        savedPhone={purchases?.[c.id]?.phone}
+                        phoneLoading={!purchases && !purchaseError}
+                        post={post}
+                        onMarked={(kind, markedAt) =>
+                          markWhatsApp(c.id, kind, markedAt)
+                        }
+                        emailAction={
+                          c.setup_pending ? (
+                            <CustomerSetupEmail
+                              accountId={c.id}
+                              post={intakePost}
+                              compact
+                              alreadyAccepted={c.setup_email_state === "sent"}
+                              acceptedAt={c.setup_email_sent_at}
+                              retryRequestId={
+                                c.setup_email_state !== "sent"
+                                  ? c.setup_email_request_id
+                                  : undefined
+                              }
+                              onAccepted={() =>
+                                setAcceptedInvitations((current) => ({
+                                  ...current,
+                                  [c.id]: true,
+                                }))
+                              }
+                            />
+                          ) : undefined
+                        }
+                        compact
+                      />
+                      <CustomerOutreach
+                        accountId={c.id}
+                        name={c.name || c.email}
+                        phone={purchases?.[c.id]?.phone}
+                        post={post}
+                        compact
+                      />
+                    </div>
                   </td>
                 </tr>
               );
