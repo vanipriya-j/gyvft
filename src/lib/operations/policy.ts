@@ -1,4 +1,5 @@
 const requestReads = new Set([
+  "confirmed_outreach",
   "snapshot",
   "list",
   "detail",

@@ -4,6 +4,8 @@ The owner requested multiple option images, drag-and-drop/clipboard entry, fast 
 
 The subsequent [Agent Operations expansion](AGENT-OPERATIONS.md) adds twelve explicitly scoped tools for publication, customer approvals with proof, messages, payment requests/verified receipts, intake and Shopify handoff. The three original tools described here retain their original boundaries; existing grants require reconnection for additional permissions.
 
+The read-only [confirmed outreach report](CONFIRMED-OUTREACH.md) adds `list_confirmed_outreach` under `gyvft:operations:read`, returning per-customer invitation evidence for calling documents. A connection retaining only the original gift permissions must explicitly reauthorise Operations read before using it.
+
 ## Operations entry
 
 Open a real request → **Options**. A new option supports up to **six images**. Choose files, drop them into the image area, or focus that area and paste an image with Ctrl+V/⌘V. Before saving, remove unwanted selections and choose the cover. PNG, JPEG and WebP inputs may be up to 10 MB each; the app creates bounded previews for viewing. Original source artwork should be retained separately.
