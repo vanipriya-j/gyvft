@@ -28,12 +28,16 @@ export const callSaveInput = callReadInput
     request_id: z.string().uuid(),
     basis: z.string().min(1).max(100),
     outcome: callOutcome,
+    notes: z.string().trim().max(3000).default(""),
     confirm: z.literal(true),
   })
   .strict()
   .refine(
-    (v) => templateOutcomes[v.template].includes(v.outcome),
-    "Choose an outcome for this template.",
+    (v) =>
+      v.outcome === "note"
+        ? v.notes.length > 0
+        : templateOutcomes[v.template].includes(v.outcome),
+    "Choose an outcome for this template, or write a note.",
   );
 async function base(tx: Sql, accountId: string) {
   const [events] =
@@ -122,6 +126,7 @@ async function history(tx: Sql, accountId: string): Promise<CallHistory[]> {
             recordedAt: new Date(r.created_at).toISOString(),
             operator: String(m.operator_name || "Operations"),
             basis: String(m.basis),
+            notes: typeof m.notes === "string" ? m.notes : "",
           },
         ]
       : [];
@@ -139,7 +144,7 @@ function initialAvailability(
       ? "No confirmed invitation email was found for this customer’s current email address."
       : due?.eligible
         ? null
-        : "Initial follow-up is available four days after the first invitation email was sent.",
+        : "Suggested follow-up: four days after the first invitation email. You can still record a call that has already happened.",
   };
 }
 async function callContext(raw: unknown, actor: OperationsActor) {
@@ -157,6 +162,7 @@ async function callContext(raw: unknown, actor: OperationsActor) {
   const result: CallOutreach = {
     template: input.template,
     eligible: false,
+    canRecord: input.template === "initial_followup",
     reason: null,
     basis: null,
     dueAt: null,
@@ -169,8 +175,9 @@ async function callContext(raw: unknown, actor: OperationsActor) {
   };
   const identity = JSON.stringify([a.email, a.ids]);
   if (input.template === "initial_followup") {
-    Object.assign(result, availability, { basis: a.mail?.id || null });
-    if (!result.eligible) return { result, identity };
+    Object.assign(result, availability, {
+      basis: a.mail?.id || `account:${a.id}`,
+    });
   }
   try {
     const details = await callOrderDetails(a.email, a.ids, input.template, now);
@@ -178,33 +185,37 @@ async function callContext(raw: unknown, actor: OperationsActor) {
     result.order = details.order;
     if (details.truncated)
       result.purchaseWarning = "Some additional items are not shown.";
-  } catch (e) {
-    if (input.template === "order_feedback") throw e;
-    result.purchaseWarning =
-      "Previous purchases could not be loaded. The script does not mention a product. Retry to check purchases.";
+  } catch {
+    if (input.template === "order_feedback")
+      result.purchaseWarning =
+        "Aarla order details could not be confirmed. Retry to load a recent delivery. The text below is a template preview.";
+    else
+      result.purchaseWarning =
+        "Previous purchases could not be loaded. The script does not mention a product. Retry to check purchases.";
   }
   if (input.template === "order_feedback") {
     result.eligible = !!result.order;
+    result.canRecord = !!result.order;
     result.reason = result.order
       ? null
-      : "No recent orders delivered 1–7 days ago.";
+      : result.purchaseWarning || "No recent orders delivered 1–7 days ago.";
     result.basis = result.order?.id || null;
   }
-  if (result.eligible)
-    result.script = callScript({
-      template: input.template,
-      name: a.name,
-      caller:
-        actor.username === "kalai"
-          ? "Kalaivani"
-          : actor.kind === "user"
-            ? actor.name
-            : "Kalaivani",
-      products: result.products,
-      whatsapp: a.whatsapp,
-      registered: a.registered,
-      order: result.order,
-    });
+  result.script = callScript({
+    template: input.template,
+    name: a.name,
+    caller:
+      actor.username === "kalai"
+        ? "Kalaivani"
+        : actor.kind === "user"
+          ? actor.name
+          : "Kalaivani",
+    products: result.products,
+    whatsapp: a.whatsapp,
+    email: !!a.mail,
+    registered: a.registered,
+    order: result.order,
+  });
   return { result, identity };
 }
 export async function customerCallOutreach(
@@ -224,6 +235,7 @@ function sameReceipt(
     metadata.template === input.template &&
     metadata.outcome === input.outcome &&
     metadata.basis === input.basis &&
+    (metadata.notes || "") === input.notes &&
     metadata.operator_id === actor.id &&
     metadata.operator_username === actor.username
   );
@@ -252,7 +264,7 @@ export async function recordCustomerCall(raw: unknown, actor: OperationsActor) {
   if (receipt) return receipt;
   // Native reads happen outside database transactions and are checked again at save.
   const context =
-    input.template === "order_feedback"
+    input.template === "order_feedback" && input.outcome !== "note"
       ? await callContext(
           { account_id: input.account_id, template: input.template },
           actor,
@@ -283,21 +295,29 @@ export async function recordCustomerCall(raw: unknown, actor: OperationsActor) {
         "Customer or delivery details changed. Reload Outreach.",
       );
     const due = initialAvailability(a.mail, Date.now());
+    if (input.outcome === "note" && input.basis !== `account:${a.id}`)
+      throw new AppError(
+        "CONFLICT",
+        "This note belongs to a different customer.",
+      );
     if (
       input.template === "initial_followup" &&
-      (!due.eligible || a.mail?.id !== input.basis)
+      input.outcome !== "note" &&
+      (a.mail?.id || `account:${a.id}`) !== input.basis
     )
       throw new AppError(
         "CONFLICT",
-        "The invitation changed or follow-up is not due. Reload Outreach.",
+        "The invitation changed. Reload Outreach before saving this call.",
       );
     const metadata = {
       operation,
       code: "CALL_OUTCOME_RECORDED",
       template: input.template,
-      template_version: 1,
+      template_version: 2,
       outcome: input.outcome,
       basis: input.basis,
+      notes: input.notes,
+      followup_due_at: input.template === "initial_followup" ? due.dueAt : null,
       operator_id: actor.id,
       operator_username: actor.username,
       operator_name: actor.name,

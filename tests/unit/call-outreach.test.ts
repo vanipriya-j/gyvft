@@ -186,3 +186,35 @@ it("uses products and recorded communication status without assuming WhatsApp se
     "we’d love for you to register",
   );
 });
+it("always gives complete scripts, and never invents email sending or a matched order", () => {
+  const input = {
+    template: "initial_followup" as const,
+    name: "Alice",
+    caller: "Kalaivani",
+    whatsapp: false,
+    email: false,
+    registered: false,
+    products: [],
+  };
+  const initial = callScript(input);
+  expect(initial).toContain("We’re introducing GYVFT");
+  expect(initial).toContain("family occasions, return gifts");
+  expect(initial).not.toContain("sent you");
+  expect(callScript({ ...input, whatsapp: true })).toContain(
+    "a WhatsApp message",
+  );
+  expect(callScript({ ...input, whatsapp: true })).not.toContain(
+    "and an email",
+  );
+  const preview = callScript({ ...input, template: "order_feedback" });
+  expect(preview).toContain("[order number]");
+  expect(preview).toContain("[items ordered]");
+  expect(preview).toContain("Was everything as you expected");
+  expect(
+    callScript({
+      ...input,
+      template: "order_feedback",
+      order: { name: "#123" },
+    }),
+  ).not.toContain("[items ordered]");
+});

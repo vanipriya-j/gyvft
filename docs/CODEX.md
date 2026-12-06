@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## Outreach content and call notes correction — 6 December 2026
+
+The owner reported that the timing gates left only template headings/descriptions. Outreach now always shows complete scripts, including immediate client previews during failed/slow reads. Initial four-day timing is a notice, not a recording lock; unconfirmed email history cannot produce a sent-email claim. Feedback without a qualifying delivery shows a labelled full preview and retains the no-recent-order notice. Callers select an outcome, add up to 3,000 characters of private call notes, and explicitly save both; note-only saves work without invitation/order evidence. Notes and named attribution appear in recent history and participate in immutable retry matching, while general audit logs exclude the free text. Existing histories are retained and no new migration is required. See [calling workflow](CUSTOMER-CALL-OUTREACH.md).
+
 ## Customer outreach calling desk — 5 December 2026
 
 Customers now offer Outreach from the row and profile: initial follow-up is due four full days after the first confirmed current-recipient invitation; order feedback requires a fully delivered native order 1–7 days old. Scripts use prior products, actual account setup and WhatsApp marks. The two existing Operations requests commands are explicitly operator-allowed; the common access wrapper passes its authenticated actor to the handler, so Kalai can read/record with her individual login. Private activity records retain outcome/template/basis and server-bound identity, with exact retry receipts and recent history. Native reads remain outside DB transactions and identity/window are rechecked before saving. No migration, real message, account provisioning or financial write accompanies deployment. See [calling workflow, eligibility and storage](CUSTOMER-CALL-OUTREACH.md).

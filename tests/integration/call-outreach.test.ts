@@ -145,7 +145,7 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
       ...extra,
     };
   }
-  it("keeps a new invitation unavailable until four days and ignores old-recipient evidence", async () => {
+  it("keeps the script and recording available before four days, without inventing old-recipient sending", async () => {
     const c = await customer();
     const mail = await invitation(c);
     let r = await customerCallOutreach(
@@ -153,9 +153,10 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
       actor,
     );
     expect(r.eligible).toBe(false);
-    expect(r.script).toBe("");
+    expect(r.canRecord).toBe(true);
+    expect(r.script).toContain("Hi Retail");
     expect(r.dueAt).toBeTruthy();
-    expect(details).not.toHaveBeenCalled();
+    expect(details).toHaveBeenCalled();
     await sql`UPDATE gyvft_customer_mail SET accepted_at=${new Date(Date.now() - 5 * DAY)},recipient='typo@example.test' WHERE id=${mail}`;
     r = await customerCallOutreach(
       { account_id: c.id, template: "initial_followup" },
@@ -163,6 +164,9 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
     );
     expect(r.eligible).toBe(false);
     expect(r.reason).toContain("No confirmed invitation");
+    expect(r.canRecord).toBe(true);
+    expect(r.script).toContain("We’re introducing GYVFT");
+    expect(r.script).not.toContain("sent you");
   });
   it("uses the first confirmed invitation, not a later resend, and does not assert WhatsApp without a mark", async () => {
     const c = await dueCustomer();
@@ -212,15 +216,15 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
       recordCustomerCall({ ...input, operator_name: "Owner" }, actor),
     ).rejects.toThrow();
   });
-  it("rejects a forged email basis or a follow-up that is not due", async () => {
+  it("rejects a forged email basis but lets staff record a real early call", async () => {
     const c = await dueCustomer();
     await expect(
       recordCustomerCall(save(c, { basis: randomUUID() }), actor),
     ).rejects.toThrow(/invitation changed/);
     await sql`UPDATE gyvft_customer_mail SET accepted_at=now() WHERE id=${c.mail}`;
-    await expect(recordCustomerCall(save(c), actor)).rejects.toThrow(/not due/);
+    expect((await recordCustomerCall(save(c), actor)).recordedAt).toBeTruthy();
   });
-  it("shows a real empty-delivery result and propagates integration errors separately", async () => {
+  it("shows a complete feedback preview for empty deliveries and distinguishes integration failures", async () => {
     const c = await customer();
     const r = await customerCallOutreach(
       { account_id: c.id, template: "order_feedback" },
@@ -228,13 +232,18 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
     );
     expect(r.eligible).toBe(false);
     expect(r.reason).toBe("No recent orders delivered 1–7 days ago.");
+    expect(r.script).toContain("[order number]");
+    expect(r.script).toContain("how you liked your order");
+    expect(r.canRecord).toBe(false);
     details.mockRejectedValueOnce(Error("Aarla down"));
-    await expect(
-      customerCallOutreach(
-        { account_id: c.id, template: "order_feedback" },
-        actor,
-      ),
-    ).rejects.toThrow("Aarla down");
+    const failed = await customerCallOutreach(
+      { account_id: c.id, template: "order_feedback" },
+      actor,
+    );
+    expect(failed.canRecord).toBe(false);
+    expect(failed.reason).toContain("could not be confirmed");
+    expect(failed.reason).not.toContain("No recent orders");
+    expect(failed.script).toContain("[items ordered]");
   });
   it("rechecks feedback order/window before save; retries survive later expiry", async () => {
     const c = await customer();
@@ -340,5 +349,82 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
         actor,
       ),
     ).rejects.toThrow(/Customer or delivery details changed/);
+  });
+  it("saves private notes with the outcome and preserves notes on exact retries", async () => {
+    const c = await dueCustomer(),
+      input = save(c, {
+        outcome: "call_back",
+        notes: "Asked for a call next Tuesday.\nNeeds 25 return gifts.",
+      });
+    const first = await recordCustomerCall(input, actor);
+    expect(await recordCustomerCall(input, actor)).toMatchObject({
+      recordedAt: first.recordedAt,
+      replayed: true,
+    });
+    const r = await customerCallOutreach(
+      { account_id: c.id, template: "initial_followup" },
+      actor,
+    );
+    expect(r.history[0]).toMatchObject({
+      outcome: "call_back",
+      notes: input.notes,
+      operator: "Kalaivani",
+    });
+    await expect(
+      recordCustomerCall(
+        { ...input, notes: "A different conversation" },
+        actor,
+      ),
+    ).rejects.toThrow(/another action/);
+    await expect(
+      recordCustomerCall(
+        { ...input, request_id: randomUUID(), notes: "x".repeat(3001) },
+        actor,
+      ),
+    ).rejects.toThrow();
+  });
+  it("records notes without an invitation or delivery while rejecting a fabricated feedback order", async () => {
+    const c = await customer();
+    const r = await customerCallOutreach(
+      { account_id: c.id, template: "initial_followup" },
+      actor,
+    );
+    expect(r.script).toContain("We’re introducing GYVFT");
+    expect(r.basis).toBe(`account:${c.id}`);
+    await recordCustomerCall(save({ ...c, mail: r.basis! }), actor);
+    details.mockClear();
+    const note = save(
+      { ...c, mail: `account:${c.id}` },
+      {
+        template: "order_feedback",
+        outcome: "note",
+        notes: "Customer asked us to check the delivery date.",
+      },
+    );
+    await recordCustomerCall(note, actor);
+    expect(details).not.toHaveBeenCalled();
+    await expect(
+      recordCustomerCall(
+        { ...note, request_id: randomUUID(), notes: " " },
+        actor,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      recordCustomerCall(
+        { ...note, request_id: randomUUID(), basis: `account:${randomUUID()}` },
+        actor,
+      ),
+    ).rejects.toThrow(/different customer/);
+    await expect(
+      recordCustomerCall(
+        {
+          ...note,
+          request_id: randomUUID(),
+          outcome: "positive_feedback",
+          basis: "gid://shopify/Order/123",
+        },
+        actor,
+      ),
+    ).rejects.toThrow(/recent order changed/);
   });
 });

@@ -220,6 +220,31 @@
   font-size: 12px;
   min-height: 40px;
 }
+.ops-call-outcomes .app-button[aria-pressed="true"] {
+  border-color: var(--olive);
+  background: color-mix(in srgb, var(--olive) 14%, var(--paper));
+}
+.ops-call-notes-label {
+  display: block;
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ops-call-dialog .ops-call-notes {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  min-height: 105px;
+  font-weight: 400;
+  font-size: 14px;
+  resize: vertical;
+}
+.ops-call-history-note {
+  margin-top: 8px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .ops-customer-email-action {
   display: contents;
 }
