@@ -87,6 +87,7 @@ for (const width of [390, 1440]) {
                     outreach: {
                       template: d.template,
                       eligible: d.template === "initial_followup",
+                      canRecord: d.template === "initial_followup",
                       reason:
                         d.template === "order_feedback"
                           ? "No recent orders delivered 1–7 days ago."
@@ -109,6 +110,7 @@ for (const width of [390, 1440]) {
                               operator: "Kalaivani",
                               recordedAt: "2026-12-05T10:00:00Z",
                               basis: "fixture",
+                              notes: String(saves[0]?.notes || ""),
                             },
                           ]
                         : [],
@@ -136,12 +138,19 @@ for (const width of [390, 1440]) {
     ).toHaveCount(0);
     await dialog.getByRole("button", { name: /Initial follow-up/ }).click();
     await expect(dialog).toContainText("Hi Alice");
+    await dialog
+      .getByLabel("Call notes", { exact: true })
+      .fill("Customer asked us to call next Tuesday.\nNeeds 25 return gifts.");
     await page.screenshot({ path: `/tmp/gyvft-call-outreach-${width}.png` });
     const box = await dialog.boundingBox();
     expect(box!.width).toBeLessThan(width);
     expect(box!.height).toBeLessThan(950);
     await dialog
       .getByRole("button", { name: "No answer", exact: true })
+      .click();
+    expect(saves).toHaveLength(0);
+    await dialog
+      .getByRole("button", { name: "Save call record", exact: true })
       .click();
     await expect(dialog.getByRole("alert")).toContainText(
       "Save could not be confirmed",
@@ -152,16 +161,19 @@ for (const width of [390, 1440]) {
     await expect(dialog).toContainText("Saved: No answer");
     expect(saves).toHaveLength(2);
     expect(saves[0]).toEqual(saves[1]);
-    await dialog.getByText("Recent outreach · 1").click();
+    await expect(dialog).toContainText("Needs 25 return gifts.");
     await expect(dialog).toContainText("Initial follow-up · Kalaivani");
     await dialog.getByRole("button", { name: "Close outreach" }).click();
     await page
       .getByRole("button", { name: "Outreach for Alice", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toContainText("Recent outreach · 1");
+    await expect(page.getByRole("dialog")).toContainText(
+      "Needs 25 return gifts.",
+    );
   });
 }
-test("an invitation younger than four days shows the due time and no outcome buttons", async ({
+test("an invitation younger than four days still shows a script and recording controls", async ({
   page,
 }) => {
   await page.route("**/api/operations/auth", (route) =>
@@ -194,6 +206,12 @@ test("an invitation younger than four days shows the due time and no outcome but
                 ok: true,
                 outreach: {
                   eligible: false,
+                  canRecord: true,
+                  products: [],
+                  order: null,
+                  purchaseWarning: null,
+                  script,
+                  basis: "6cb6d4c5-2367-4778-b8a6-4d5abc24863f",
                   reason:
                     "Initial follow-up is available four days after the first invitation email was sent.",
                   dueAt: "2026-12-06T10:00:00Z",
@@ -208,8 +226,102 @@ test("an invitation younger than four days shows the due time and no outcome but
     .getByRole("button", { name: "Outreach for Alice", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Available 6 Dec");
-  await expect(dialog.getByRole("button", { name: "No answer" })).toHaveCount(
-    0,
-  );
+  await expect(dialog).toContainText("Suggested call time 6 Dec");
+  await expect(dialog).toContainText("Hi Alice, this is Kalaivani");
+  await expect(dialog.getByLabel("Call notes", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "No answer" })).toBeVisible();
 });
+for (const state of ["no_delivery", "load_error"]) {
+  test(`the ${state} state keeps full template content and can save a note without an order`, async ({
+    page,
+  }) => {
+    const saves: Record<string, unknown>[] = [];
+    await page.route("**/api/operations/auth", (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          installed: true,
+          actor: {
+            kind: "user",
+            username: "kalai",
+            name: "Kalaivani",
+            role: "operator",
+          },
+        },
+      }),
+    );
+    await page.route("**/api/operations/requests", (route) => {
+      const d = route.request().postDataJSON();
+      if (d.op === "record_customer_outreach") {
+        saves.push(d);
+        return route.fulfill({
+          json: { ok: true, recordedAt: "2026-12-06T10:00:00Z" },
+        });
+      }
+      if (d.op === "customer_outreach" && state === "load_error")
+        return route.fulfill({
+          status: 503,
+          json: {
+            ok: false,
+            message: "Customer details are temporarily unavailable.",
+          },
+        });
+      return route.fulfill({
+        json:
+          d.op === "customer_accounts"
+            ? {
+                ok: true,
+                customers: [customer],
+                hasMore: false,
+                rewardsInstalled: true,
+              }
+            : d.op === "customer_outreach"
+              ? {
+                  ok: true,
+                  outreach: {
+                    template: d.template,
+                    eligible: false,
+                    canRecord: false,
+                    reason: "No recent orders delivered 1–7 days ago.",
+                    basis: null,
+                    dueAt: null,
+                    emailSentAt: null,
+                    products: [],
+                    purchaseWarning: null,
+                    order: null,
+                    script: "",
+                    history: [],
+                  },
+                }
+              : { ok: true, purchases: {}, requests: [] },
+      });
+    });
+    await page.goto("/operations/customers");
+    await page
+      .getByRole("button", { name: "Outreach for Alice", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    if (state === "no_delivery") {
+      await dialog.getByRole("button", { name: /Order feedback/ }).click();
+      await expect(dialog).toContainText("[order number]");
+    } else {
+      await expect(dialog).toContainText(
+        "Customer details are temporarily unavailable.",
+      );
+      await expect(dialog).toContainText("family occasions, return gifts");
+    }
+    await dialog
+      .getByLabel("Call notes", { exact: true })
+      .fill("Customer requested a call after 5 pm.");
+    await dialog
+      .getByRole("button", { name: "Save note", exact: true })
+      .click();
+    await expect(dialog).toContainText("Saved: Note");
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({
+      outcome: "note",
+      notes: "Customer requested a call after 5 pm.",
+      basis: `account:${customer.id}`,
+    });
+  });
+}

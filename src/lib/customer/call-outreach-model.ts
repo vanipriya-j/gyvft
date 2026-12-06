@@ -12,6 +12,7 @@ export const callOutcome = z.enum([
   "no_answer",
   "wrong_number",
   "not_interested",
+  "note",
 ]);
 export type CallOutcome = z.infer<typeof callOutcome>;
 export const outcomeLabels: Record<CallOutcome, string> = {
@@ -24,6 +25,7 @@ export const outcomeLabels: Record<CallOutcome, string> = {
   no_answer: "No answer",
   wrong_number: "Wrong number",
   not_interested: "Not interested",
+  note: "Note",
 };
 export const templateOutcomes: Record<CallTemplate, CallOutcome[]> = {
   initial_followup: [
@@ -53,10 +55,12 @@ export type CallHistory = {
   recordedAt: string;
   operator: string;
   basis: string;
+  notes?: string;
 };
 export type CallOutreach = {
   template: CallTemplate;
   eligible: boolean;
+  canRecord: boolean;
   reason: string | null;
   basis: string | null;
   dueAt: string | null;
@@ -83,6 +87,7 @@ export function callScript(input: {
   caller: string;
   products: CallProduct[];
   whatsapp: boolean;
+  email?: boolean;
   registered: boolean;
   order?: { name: string } | null;
 }) {
@@ -94,14 +99,18 @@ export function callScript(input: {
   )?.title;
   if (input.template === "order_feedback")
     return [
-      `${opening} I’m calling about your recent order ${input.order?.name || ""}${product ? `, including ${product}` : ""}.`,
+      `${opening} I’m calling about your recent order ${input.order?.name || "[order number]"}${product ? `, including ${product}` : input.order ? "" : ", including [items ordered]"}.`,
       "I wanted to check how you liked your order. Was everything as you expected, and is there anything we can help with?",
       "If you have any upcoming gifting requirements at home or at work, we’d love to help. We design, customise and curate gifts for family occasions, return gifts, corporate events, employee and client gifting.",
       "Thank you for supporting Aarla. Please save my number so you can reach out to me directly.",
     ].join("\n\n");
   return [
     `${opening}${product ? ` You’ve previously ordered from us, including ${product}.` : " Thank you for your support for Aarla."}`,
-    `We recently sent you ${input.whatsapp ? "a WhatsApp message and an email" : "an email"} about GYVFT, our new gifting and rewards platform.`,
+    input.email !== false
+      ? `We recently sent you ${input.whatsapp ? "a WhatsApp message and an email" : "an email"} about GYVFT, our new gifting and rewards platform.`
+      : input.whatsapp
+        ? "We recently sent you a WhatsApp message about GYVFT, our new gifting and rewards platform."
+        : "We’re introducing GYVFT, our new gifting and rewards platform.",
     input.registered
       ? "Your GYVFT account is set up. Have you had a chance to explore your Aarla rewards and gifting benefits?"
       : "As an existing Aarla customer, we’d love for you to register on gyvft.com and start enjoying your rewards and exclusive benefits.",
