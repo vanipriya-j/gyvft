@@ -2,6 +2,7 @@ import "server-only";
 import type { Sql } from "postgres";
 import { AppError } from "@/lib/errors/app-error";
 import { rewardsPolicy } from "./policy";
+import { rewardMatureSql, rewardAvailableAt } from "./hold-clock";
 import type {
   RewardPerson,
   RewardExplanation,
@@ -13,15 +14,15 @@ import type {
 const facts = `WITH facts AS (
  SELECT o.*,o.id LIKE 'gyvft://points/%' AS manual,
  CASE WHEN o.customer_id IS DISTINCT FROM $1 OR classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN COALESCE(reviewed_paise,0) WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS eligible,
- COALESCE(paid_at,updated_at)<=now()-interval '14 days' AS mature,reviewed_version IS NOT DISTINCT FROM updated_at AS reviewed_current,
+ ${rewardMatureSql("o")} AS mature,reviewed_version IS NOT DISTINCT FROM updated_at AS reviewed_current,
  COALESCE(l.earned,0) AS earned,COALESCE(l.spent,0) AS spent,COALESCE(l.held,0) AS held,COALESCE(l.expired,0) AS expired,
  LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,COALESCE(l.earned-l.spent-l.held-l.expired,0))) AS removed,
  l.available_at,l.expires_at,
  CASE WHEN o.id LIKE 'gyvft://points/%' THEN (SELECT detail FROM gyvft_reward_ledger j WHERE j.customer_id=o.customer_id AND j.kind='manual-add' AND j.reference=substring(o.id from 16) ORDER BY j.id LIMIT 1) WHEN reviewed_version=updated_at THEN COALESCE((SELECT detail FROM gyvft_reward_ledger j WHERE j.customer_id=o.customer_id AND j.kind='review' AND j.reference=o.id ORDER BY j.id DESC LIMIT 1),o.reason) ELSE o.reason END AS source_reason
  FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id AND l.customer_id=$1
  WHERE o.customer_id=$1 OR l.customer_id=$1
-),basis AS (SELECT *,CASE WHEN NOT manual AND authorised AND mature THEN eligible ELSE 0 END AS native_basis FROM facts),
-calculated AS (SELECT *,sum(native_basis) OVER(ORDER BY created_at,id ROWS UNBOUNDED PRECEDING) AS running FROM basis)`;
+),basis AS (SELECT *,CASE WHEN NOT manual AND authorised AND mature THEN eligible ELSE 0 END AS native_basis,CASE WHEN NOT manual AND authorised AND NOT mature THEN eligible ELSE 0 END AS pending_basis FROM facts),
+calculated AS (SELECT *,sum(native_basis) OVER(ORDER BY created_at,id ROWS UNBOUNDED PRECEDING) AS running,sum(pending_basis) OVER(ORDER BY created_at,id ROWS UNBOUNDED PRECEDING) AS pending_running,(sum(native_basis) OVER()) % ${rewardsPolicy.paisePerPoint} AS mature_carry FROM basis)`;
 const n = (v: unknown) => {
   const value = Number(v ?? 0);
   if (!Number.isSafeInteger(value))
@@ -40,7 +41,7 @@ export async function rewardSources(
 ): Promise<RewardSourcePage> {
   const rows = await tx.unsafe(
     facts +
-      ` SELECT *,floor(running/${rewardsPolicy.paisePerPoint})-floor((running-native_basis)/${rewardsPolicy.paisePerPoint}) AS expected,
+      ` SELECT *,floor(running/${rewardsPolicy.paisePerPoint})-floor((running-native_basis)/${rewardsPolicy.paisePerPoint}) AS expected, floor((pending_running+mature_carry)/${rewardsPolicy.paisePerPoint})-floor((pending_running-pending_basis+mature_carry)/${rewardsPolicy.paisePerPoint}) AS pending_points,
  to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
  FROM calculated WHERE ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::text)) ORDER BY created_at DESC,id DESC LIMIT 26`,
     [id, before?.at ?? null, before?.id ?? null],
@@ -60,7 +61,9 @@ export async function rewardSources(
             : !r.authorised
               ? "Awaiting approval"
               : !r.mature
-                ? "14-day hold"
+                ? r.hold_basis === "delivery" && !r.delivered_at
+                  ? "Awaiting delivery confirmation"
+                  : "14-day hold"
                 : n(r.earned) !== expected
                   ? "Recalculation due"
                   : "Credited";
@@ -76,6 +79,7 @@ export async function rewardSources(
           : n(r.eligible),
       earned: n(r.earned),
       expected,
+      pending: n(r.pending_points),
       carryInPaise: n(
         (BigInt(String(r.running)) - BigInt(String(r.native_basis))) %
           BigInt(rewardsPolicy.paisePerPoint),
@@ -86,14 +90,14 @@ export async function rewardSources(
       status,
       reason: String(r.source_reason || r.reason),
       availableAt:
-        at(r.available_at) ||
-        (!r.manual
-          ? new Date(
-              new Date(String(r.paid_at || r.updated_at)).getTime() +
-                rewardsPolicy.holdDays * 86400000,
-            ).toISOString()
-          : null),
-      expiresAt: at(r.expires_at),
+        r.hold_basis === "delivery" && !r.delivered_at
+          ? null
+          : at(r.available_at) ||
+            (!r.manual ? rewardAvailableAt(r)?.toISOString() || null : null),
+      expiresAt:
+        r.hold_basis === "delivery" && !r.delivered_at
+          ? null
+          : at(r.expires_at),
       used: n(r.spent),
       reserved: n(r.held),
       expired: n(r.expired),
@@ -172,7 +176,7 @@ export async function rewardExplanation(
     );
   if (n(r.pending))
     reasons.push(
-      `${n(r.pending)} ${n(r.pending) === 1 ? "order is" : "orders are"} still within the ${rewardsPolicy.holdDays}-day hold after successful payment.`,
+      `${n(r.pending)} ${n(r.pending) === 1 ? "order is" : "orders are"} awaiting confirmed delivery or the end of the ${rewardsPolicy.holdDays}-day hold.`,
     );
   if (n(r.mature_paise) > 0 && !expectedOrderPoints)
     reasons.push(

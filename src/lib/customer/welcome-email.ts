@@ -31,7 +31,7 @@ export function customerWelcomeEmail(
     kind === "aarla-welcome"
       ? [
           "Open Rewards and verify your email to securely connect your Aarla rewards. Use the same email address you use for Aarla orders.",
-          `See your confirmed points, pending rewards and redemption history. Eligible spend is merchandise after discounts, excluding GST, shipping and gift cards. Points become available ${rewardsPolicy.holdDays} days after successful payment. Available points expire after ${rewardsPolicy.expiryDays} days.`,
+          `See your confirmed points, pending rewards and redemption history. Eligible spend is merchandise after discounts, excluding GST, shipping and gift cards. Points become available ${rewardsPolicy.holdDays} days after confirmed delivery. Available points expire after ${rewardsPolicy.expiryDays} days.`,
           "Shopping at Aarla? Start from GYVFT to get your personal 5% saving. The benefit is available on future shopping visits too; each single-use code lasts 24 hours.",
           "Choose either a rewards redemption or a discount for an order. They cannot be combined. Redemption is limited to 25% of eligible order value, and orders using reward redemptions do not earn points.",
         ]

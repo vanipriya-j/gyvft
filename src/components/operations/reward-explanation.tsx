@@ -164,7 +164,7 @@ export function RewardExplanation({
                     <small>Eligible spend</small>
                   </span>
                   <span>
-                    {source.earned} pts<small>{source.status}</small>
+                    {source.pending ? `${source.pending} pending` : `${source.earned} pts`}<small>{source.status}</small>
                   </span>
                   <span className="ops-source-expand" aria-hidden="true">
                     +
@@ -193,6 +193,7 @@ export function RewardExplanation({
                       forward.
                     </p>
                   )}
+                  {source.status === "Awaiting delivery confirmation" && <p className="mt-2">Eligible points are recorded as pending. They become available 14 days after confirmed delivery; a fulfillment date alone does not release them.</p>}
                   {source.status === "14-day hold" && (
                     <p className="mt-2">
                       Available after {date(source.availableAt)}, provided the

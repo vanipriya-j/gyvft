@@ -26,6 +26,7 @@ export type RewardSource = {
   canReview: boolean;
   earned: number;
   expected: number;
+  pending?: number;
   carryInPaise: number;
   carryOutPaise: number;
   status: string;
