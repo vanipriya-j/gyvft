@@ -5,6 +5,11 @@ import type { Sql } from "postgres";
 import { getSql, withTransaction } from "@/lib/database/client";
 import { AppError } from "@/lib/errors/app-error";
 import { wholePoints, dayMs } from "./policy";
+import {
+  rewardAvailableAt,
+  rewardHoldSql,
+  rewardMatureSql,
+} from "./hold-clock";
 export const rewardConflict = (message: string) =>
   new AppError("CONFLICT", message);
 export async function rewardsReady() {
@@ -23,6 +28,10 @@ export type Settings = {
   last_sync_at: string | null;
   last_error: string | null;
   revision: number;
+  client_import_enabled?: boolean;
+  client_scan_cursor?: string | null;
+  client_scan_completed_at?: Date | null;
+  business_hold_paise?: string | number;
 };
 export async function rewardSettings() {
   if (!(await rewardsReady()))
@@ -76,9 +85,7 @@ async function reconcileEarningsBatch(tx: Sql, customers: string[]) {
     const manual = isManualRewardSource(String(order.id));
     const availableAt = manual
       ? new Date(order.lot_available_at)
-      : new Date(
-          new Date(order.paid_at || order.updated_at).getTime() + 14 * dayMs,
-        );
+      : rewardAvailableAt(order) || new Date("9000-01-01T00:00:00Z");
     const basis =
       order.customer_id === customer &&
       order.classification !== "excluded" &&
@@ -212,8 +219,8 @@ export async function rewardWallet(customer: string) {
     await reconcileEarnings(tx, customer);
     const totals = await walletTotals(tx, customer);
     const [pending] =
-      await tx`SELECT COALESCE(sum(CASE WHEN paid_time>now()-interval '14 days' THEN basis ELSE 0 END),0)::bigint AS paise,COALESCE(sum(CASE WHEN paid_time<=now()-interval '14 days' THEN basis ELSE 0 END),0)::bigint AS mature_paise FROM (
-      SELECT COALESCE(paid_at,updated_at) AS paid_time,CASE WHEN classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN reviewed_paise WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS basis FROM gyvft_reward_orders WHERE customer_id=${customer} AND authorised
+      await tx`SELECT COALESCE(sum(CASE WHEN paid_time IS NULL OR paid_time>now()-interval '14 days' THEN basis ELSE 0 END),0)::bigint AS paise,COALESCE(sum(CASE WHEN paid_time<=now()-interval '14 days' THEN basis ELSE 0 END),0)::bigint AS mature_paise FROM (
+      SELECT ${tx.unsafe(rewardHoldSql("o"))} AS paid_time,CASE WHEN classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN reviewed_paise WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS basis FROM gyvft_reward_orders o WHERE customer_id=${customer} AND authorised
       ) earning_basis`;
     const history =
       await tx`SELECT kind,points,detail,created_at FROM gyvft_reward_ledger WHERE customer_id=${customer} ORDER BY id DESC LIMIT 30`;
@@ -244,9 +251,9 @@ export async function openingSnapshot(
 ) {
   const rows =
     await tx`SELECT id,customer_id,email,updated_at,snapshot_hash,is_historical,authorised,
-  (COALESCE(paid_at,updated_at)<=now()-interval '14 days') AS matured,
+  ${tx.unsafe(rewardMatureSql("o"))} AS matured,
   COALESCE(CASE WHEN reviewed_version=updated_at AND classification!='excluded' THEN reviewed_paise END,CASE WHEN classification='d2c' THEN eligible_paise ELSE 0 END)::bigint AS basis
-  FROM gyvft_reward_orders WHERE customer_id IS NOT NULL
+  FROM gyvft_reward_orders o WHERE customer_id IS NOT NULL
   AND (${customers}::text[] IS NULL OR customer_id=ANY(${customers}::text[]))
   AND (authorised OR (is_historical AND (${orderIds}::text[] IS NULL OR id=ANY(${orderIds}::text[])) AND (classification='d2c' OR reviewed_version=updated_at))) ORDER BY customer_id,created_at,id`;
   const candidates = rows.filter(

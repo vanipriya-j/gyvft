@@ -24,9 +24,11 @@ export async function GET(request: Request) {
     const started = Date.now();
     // Deployment does not start a new historical import while the owner keeps the programme off.
     // Existing reservations and authorised pending points still reconcile when paused.
-    const orders = settings.enabled
-      ? await syncRewardOrders(20000)
-      : { skipped: "Rewards programme paused" };
+    const orders =
+      settings.enabled ||
+      (settings.client_import_enabled && settings.client_scan_completed_at)
+        ? await syncRewardOrders(20000)
+        : { skipped: "Rewards programme paused" };
     const coupons = await reconcileDueRewards(
       20,
       Math.max(0, 35000 - (Date.now() - started)),

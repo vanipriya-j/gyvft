@@ -44,7 +44,7 @@ describe("customer email presentation", () => {
       `Each point is worth ₹${rewardsPolicy.pointValuePaise / 100}`,
     );
     expect(mail.text).toContain(
-      `${rewardsPolicy.holdDays} days after successful payment`,
+      `${rewardsPolicy.holdDays} days after confirmed delivery`,
     );
     expect(mail.text).toContain("excluding GST, shipping and gift cards");
     expect(mail.text).toContain(`${rewardsPolicy.expiryDays} days`);

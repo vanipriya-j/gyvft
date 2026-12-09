@@ -354,7 +354,7 @@ export const customerHelp: HelpTopic[] = [
         question: "How are points earned, and when can I use them?",
         answer: [
           `The current programme earns 1 point per ₹${rewardsPolicy.paisePerPoint / 100} of eligible retail merchandise after discounts, excluding GST, shipping and gift cards. Fractions carry across orders.`,
-          "Eligible points become available 14 days after successful payment and have a 12-month validity period. Approved older orders do not wait another two weeks from signup or import.",
+          "Eligible points become available 14 days after confirmed delivery and have a 12-month validity period. Older orders without a confirmed delivery date stay pending. The hold runs from delivery, not signup or import.",
           "Custom quotes and wholesale orders are outside this retail rewards programme. Orders using a points redemption or an occasion offer do not earn new points.",
         ],
         links: [{ label: "Open Rewards", href: "/account/rewards" }],
@@ -378,7 +378,7 @@ export const customerHelp: HelpTopic[] = [
         id: "zero-points",
         question: "Why are my points zero, pending or reserved?",
         answer: [
-          "Pending points are still in the payment hold. Reserved points are attached to a checkout code and are temporarily unavailable for another redemption.",
+          "Pending points are awaiting delivery confirmation or still in the delivery hold. Reserved points are attached to a checkout code and are temporarily unavailable for another redemption.",
           "A zero balance can also reflect points already used or expired, orders awaiting review or allocation, excluded purchases, or purchase history that has not yet been imported. A store purchase total alone is not a rewards credit.",
           "Check your rewards activity and contact us with the order reference if something looks missing. Some manually created retail orders need the team to confirm eligibility before allocating points.",
         ],

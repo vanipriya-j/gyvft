@@ -14,6 +14,9 @@ import {
   type RawRewardOrder,
 } from "@/services/shopify/rewards";
 import { ALL_REWARD_PRODUCTS, classifyOrder, wholePoints } from "./policy";
+import { rolloutOrderDecision } from "./client-order-policy";
+import type { RolloutPolicy } from "./client-rollout-model";
+import type { RolloutOrder } from "./client-rollout-source";
 import {
   fingerprint,
   lockWallet,
@@ -114,27 +117,29 @@ async function fetchCustomerOrders(customer: PilotCustomer) {
 }
 
 /** Holds settings, wallet and account locks; no provider/network work happens in this transaction. */
-async function stageAndPreview(
+export async function stageAndPreview(
   tx: Sql,
   customer: PilotCustomer,
   raw: RawRewardOrder[],
   settings: Settings,
   zeroAccountId?: string,
+  bulk?: RolloutPolicy,
 ) {
   const [current] =
     await tx`SELECT * FROM gyvft_reward_settings WHERE id=true FOR UPDATE`;
   if (
     current.revision !== settings.revision ||
-    current.sync_until ||
+    (!bulk && current.sync_until) ||
     (current.lease_until &&
       new Date(current.lease_until).getTime() > Date.now())
   )
     throw rewardConflict(
       "Rewards settings or scan changed. Finish the scan and check this customer again.",
     );
-  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${"customer-pilot:" + customer.email},0))`;
-  const [account] =
-    await tx`SELECT id,email,is_active,updated_at,to_jsonb(a)->>'shopify_customer_id' AS native_id FROM gyvft_customer_accounts a WHERE email=${customer.email} FOR UPDATE`;
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${"customer-pilot:" + (customer.email || customer.shopifyCustomerId)},0))`;
+  const [account] = customer.email
+    ? await tx`SELECT id,email,is_active,updated_at,to_jsonb(a)->>'shopify_customer_id' AS native_id FROM gyvft_customer_accounts a WHERE email=${customer.email} FOR UPDATE`
+    : [];
   if (
     account &&
     (!account.is_active || demoAccountIds.includes(String(account.id)))
@@ -150,14 +155,26 @@ async function stageAndPreview(
     throw rewardConflict(
       "This email is already linked to another Aarla customer. Reconcile that identity before importing rewards.",
     );
-  const conflicts =
-    await tx`SELECT customer_id FROM gyvft_reward_wallets WHERE customer_id<>${customer.shopifyCustomerId} AND (email=${customer.email} OR account_id=${account?.id ?? null}::uuid) LIMIT 1`;
+  const conflicts = customer.email
+    ? await tx`SELECT customer_id FROM gyvft_reward_wallets WHERE customer_id<>${customer.shopifyCustomerId} AND (email=${customer.email} OR account_id=${account?.id ?? null}::uuid) LIMIT 1`
+    : [];
   if (conflicts.length)
     throw rewardConflict(
       "Another rewards wallet already uses this account or email. Reconcile the duplicate before importing rewards.",
     );
   const [wallet] =
-    await tx`SELECT email,account_id FROM gyvft_reward_wallets WHERE customer_id=${customer.shopifyCustomerId} FOR UPDATE`;
+    await tx`SELECT email,account_id,verified_at FROM gyvft_reward_wallets WHERE customer_id=${customer.shopifyCustomerId} FOR UPDATE`;
+  if (
+    bulk &&
+    wallet &&
+    !wallet.email &&
+    !wallet.account_id &&
+    !wallet.verified_at &&
+    customer.email
+  ) {
+    await tx`UPDATE gyvft_reward_wallets SET email=${customer.email} WHERE customer_id=${customer.shopifyCustomerId}`;
+    wallet.email = customer.email;
+  }
   if (
     wallet &&
     (wallet.email !== customer.email ||
@@ -181,21 +198,47 @@ async function stageAndPreview(
   const reviews: { id: string; reason: string }[] = [];
   let excluded = 0;
   for (const order of raw) {
-    const fact = rewardOrderFact(order),
-      classified = classifyOrder(fact);
+    const bulkDecision = bulk
+      ? rolloutOrderDecision(order as RolloutOrder, bulk)
+      : null;
+    const fact = bulkDecision?.fact || rewardOrderFact(order),
+      classified = bulkDecision?.classified || classifyOrder(fact);
     const hash = fingerprint(fact);
     const [prior] =
-      await tx`SELECT o.*,l.customer_id AS lot_customer FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id WHERE o.id=${fact.id} FOR UPDATE OF o`;
+      await tx`SELECT o.*,l.customer_id AS lot_customer,l.earned AS old_earned FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id WHERE o.id=${fact.id} FOR UPDATE OF o`;
+    if (
+      bulk &&
+      prior &&
+      new Date(prior.updated_at).getTime() > new Date(fact.updatedAt).getTime()
+    )
+      throw rewardConflict(
+        "The native order snapshot is older than the saved order. Retry this client.",
+      );
     if (
       prior &&
       (prior.customer_id !== customer.shopifyCustomerId ||
         (prior.lot_customer &&
           prior.lot_customer !== customer.shopifyCustomerId) ||
-        (prior.authorised && prior.snapshot_hash !== hash))
+        (!bulk && prior.authorised && prior.snapshot_hash !== hash))
     )
       throw rewardConflict(
         "An existing credited order changed. Reconcile it in Operations Rewards before this test; existing credits were preserved.",
       );
+    if (
+      bulk &&
+      prior?.reviewed_version &&
+      new Date(prior.reviewed_version).getTime() !==
+        new Date(fact.updatedAt).getTime()
+    ) {
+      if (!Number(prior.old_earned))
+        await tx`UPDATE gyvft_reward_orders SET updated_at=${fact.updatedAt},classification='review',reason='An owner-reviewed order changed; review its current evidence before releasing points',hold_basis='delivery',delivered_at=NULL,delivery_source=NULL,delivery_checked_at=now() WHERE id=${fact.id}`;
+      reviews.push({
+        id: fact.id,
+        reason:
+          "An owner-reviewed order changed; existing credits and decisions were preserved.",
+      });
+      continue;
+    }
     if (
       classified.classification === "review" &&
       (!prior?.reviewed_version ||
@@ -207,7 +250,14 @@ async function stageAndPreview(
     await tx`INSERT INTO gyvft_reward_orders(id,customer_id,email,created_at,paid_at,updated_at,classification,reason,eligible_paise,codes,snapshot_hash,is_historical,authorised)
       VALUES(${fact.id},${fact.customer},${fact.email},${fact.createdAt},${fact.paidAt},${fact.updatedAt},${classified.classification},${classified.reason},${classified.eligiblePaise},${fact.codes},${hash},true,false)
       ON CONFLICT(id) DO UPDATE SET paid_at=excluded.paid_at,updated_at=excluded.updated_at,classification=excluded.classification,reason=excluded.reason,eligible_paise=excluded.eligible_paise,codes=excluded.codes,snapshot_hash=excluded.snapshot_hash,synced_at=now()
-      WHERE NOT gyvft_reward_orders.authorised`;
+      WHERE ${!!bulk} OR NOT gyvft_reward_orders.authorised`;
+    if (
+      bulkDecision &&
+      (!prior?.authorised ||
+        !Number(prior.old_earned) ||
+        prior.hold_basis === "delivery")
+    )
+      await tx`UPDATE gyvft_reward_orders SET hold_basis='delivery',delivered_at=${bulkDecision.delivery.at},delivery_source=${bulkDecision.delivery.source},delivery_checked_at=now() WHERE id=${fact.id}`;
   }
   const snapshot = await openingSnapshot(
     tx,
@@ -222,6 +272,7 @@ async function stageAndPreview(
   // Version/identity and live order facts are bound to the review, including excluded orders.
   let hash = fingerprint({
     version: "customer-pilot-all-products-v2",
+    ...(bulk ? { bulk, bulkFacts: raw } : {}),
     ...(zeroAccountId ? { zeroAccountId, zeroLots } : {}),
     customer,
     settings: {
@@ -314,7 +365,7 @@ async function stageAndPreview(
   };
 }
 
-async function authoriseAndReconcile(
+export async function authoriseAndReconcile(
   tx: Sql,
   customerId: string,
   orderIds: string[],

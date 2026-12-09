@@ -12,6 +12,13 @@ import {
   type RawRewardOrder,
 } from "@/services/shopify/rewards";
 import { classifyOrder } from "./policy";
+import { rolloutOrderDecision } from "./client-order-policy";
+import {
+  ROLLOUT_ORDERS,
+  isKnownBusiness,
+  type RolloutOrder,
+} from "./client-rollout-source";
+import { isBusinessHold } from "./client-rollout-model";
 import {
   fingerprint,
   lockWallet,
@@ -20,7 +27,9 @@ import {
   rewardSettings,
 } from "./store";
 export async function syncRewardOrders(budgetMs = 35000) {
-  await rewardSettings();
+  const initial = await rewardSettings();
+  if (initial.client_import_enabled && !initial.client_scan_completed_at)
+    return { busy: true, more: true, processed: 0 };
   try {
     await ensureRewardConnection();
   } catch (error) {
@@ -50,13 +59,17 @@ export async function syncRewardOrders(budgetMs = 35000) {
       : "1970-01-01T00:00:00.000Z";
     const until = new Date(lease.sync_until).toISOString();
     // Bounded pages keep a large historical scan resumable on a 60-second function.
-    while (more && processed < 25 && Date.now() - start < budgetMs) {
+    while (
+      more &&
+      processed < (lease.client_import_enabled ? 200 : 25) &&
+      Date.now() - start < budgetMs
+    ) {
       const result = await rewardsShopify<{
         orders: {
           pageInfo: { hasNextPage: boolean; endCursor: string | null };
           nodes: RawRewardOrder[];
         };
-      }>(REWARD_ORDERS, {
+      }>(lease.client_import_enabled ? ROLLOUT_ORDERS : REWARD_ORDERS, {
         query: `updated_at:>='${since}' updated_at:<='${until}'`,
         after: cursor,
       });
@@ -64,21 +77,82 @@ export async function syncRewardOrders(budgetMs = 35000) {
         await tx`SELECT id FROM gyvft_reward_settings WHERE id=true FOR UPDATE`;
         const customers = new Set<string>();
         for (const raw of result.orders.nodes) {
-          const fact = rewardOrderFact(raw),
-            classification = classifyOrder(fact);
+          const bulk = lease.client_import_enabled
+            ? rolloutOrderDecision(raw as RolloutOrder, {
+                businessHoldPaise: Number(lease.business_hold_paise || 2500000),
+              })
+            : null;
+          const fact = bulk?.fact || rewardOrderFact(raw);
+          let classification = bulk?.classified || classifyOrder(fact);
           const [prior] =
-            await tx`SELECT o.customer_id,l.customer_id AS lot_customer FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id WHERE o.id=${fact.id}`;
+            await tx`SELECT o.*,l.customer_id AS lot_customer,l.earned AS old_earned FROM gyvft_reward_orders o LEFT JOIN gyvft_reward_lots l ON l.order_id=o.id WHERE o.id=${fact.id}`;
+          if (
+            prior &&
+            new Date(prior.updated_at).getTime() >
+              new Date(fact.updatedAt).getTime()
+          )
+            continue;
+          if (bulk && fact.customer) {
+            const [contact] =
+              await tx`SELECT flags FROM gyvft_customer_rollout WHERE customer_id=${fact.customer}`;
+            if (
+              isKnownBusiness(fact.customer) ||
+              (contact && isBusinessHold(contact.flags))
+            ) {
+              if (prior?.authorised && Number(prior.old_earned) > 0) continue;
+              if (!prior) continue;
+              if (classification.classification !== "excluded")
+                classification = {
+                  classification: "review",
+                  reason:
+                    "Business or large-customer hold – separate from retail allocation",
+                  eligiblePaise: 0,
+                };
+            }
+            if (
+              prior?.reviewed_version &&
+              new Date(prior.reviewed_version).getTime() !==
+                new Date(fact.updatedAt).getTime()
+            ) {
+              if (!Number(prior.old_earned)) {
+                await tx`UPDATE gyvft_reward_orders SET updated_at=${fact.updatedAt},classification='review',reason='An owner-reviewed order changed; review its current evidence before releasing points',delivered_at=NULL,delivery_source=NULL,delivery_checked_at=now() WHERE id=${fact.id}`;
+                customers.add(fact.customer);
+              }
+              continue;
+            }
+          }
+          if (fact.customer && bulk) {
+            const [identity] =
+              await tx`SELECT email,account_id,verified_at FROM gyvft_reward_wallets WHERE customer_id=${fact.customer} FOR UPDATE`;
+            if (
+              identity &&
+              (identity.account_id || identity.verified_at) &&
+              identity.email !== fact.email
+            ) {
+              await tx`UPDATE gyvft_customer_rollout SET state='error',last_error='Aarla email differs from the bound rewards wallet. Resolve the customer identity before importing.' WHERE customer_id=${fact.customer}`;
+              continue;
+            }
+          }
           if (prior?.customer_id) customers.add(String(prior.customer_id));
-          if (fact.customer && fact.email) {
-            await tx`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES(${fact.customer},${fact.email}) ON CONFLICT(customer_id) DO UPDATE SET email=excluded.email`;
+          if (fact.customer && (fact.email || bulk)) {
+            await tx`INSERT INTO gyvft_reward_wallets(customer_id,email) VALUES(${fact.customer},${fact.email || ""}) ON CONFLICT(customer_id) DO UPDATE SET email=excluded.email WHERE gyvft_reward_wallets.account_id IS NULL OR gyvft_reward_wallets.email=excluded.email`;
             customers.add(fact.customer);
           }
           const historical =
             !lease.activated_at ||
             new Date(fact.createdAt) < new Date(lease.activated_at);
           await tx`INSERT INTO gyvft_reward_orders(id,customer_id,email,created_at,paid_at,updated_at,classification,reason,eligible_paise,codes,snapshot_hash,is_historical,authorised,authorised_at)
-      VALUES(${fact.id},${fact.customer},${fact.email},${fact.createdAt},${fact.paidAt},${fact.updatedAt},${classification.classification},${classification.reason},${classification.eligiblePaise},${fact.codes},${fingerprint(fact)},${historical},${!historical},${!historical ? new Date() : null})
+      VALUES(${fact.id},${fact.customer},${fact.email},${fact.createdAt},${fact.paidAt},${fact.updatedAt},${classification.classification},${classification.reason},${classification.eligiblePaise},${fact.codes},${fingerprint(fact)},${historical},${!!bulk || !historical},${bulk || !historical ? new Date() : null})
       ON CONFLICT(id) DO UPDATE SET customer_id=excluded.customer_id,email=excluded.email,paid_at=excluded.paid_at,updated_at=excluded.updated_at,classification=excluded.classification,reason=excluded.reason,eligible_paise=excluded.eligible_paise,codes=excluded.codes,snapshot_hash=excluded.snapshot_hash,synced_at=now()`;
+          if (bulk) {
+            await tx`UPDATE gyvft_reward_orders SET authorised=true,authorised_at=COALESCE(authorised_at,now()) WHERE id=${fact.id}`;
+            if (
+              !prior?.authorised ||
+              !Number(prior.old_earned) ||
+              prior.hold_basis === "delivery"
+            )
+              await tx`UPDATE gyvft_reward_orders SET hold_basis='delivery',delivered_at=${bulk.delivery.at},delivery_source=${bulk.delivery.source},delivery_checked_at=now() WHERE id=${fact.id}`;
+          }
           if (
             prior?.customer_id &&
             (prior.customer_id !== fact.customer ||

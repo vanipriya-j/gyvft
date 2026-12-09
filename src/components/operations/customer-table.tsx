@@ -371,7 +371,7 @@ export function OperationsCustomerTable({
                         setSelected(c);
                       }}
                     >
-                      {c.wallets ? c.rewards_available : "—"}
+                      {c.wallets ? (c.rewards_available || !c.rewards_pending ? c.rewards_available : `${c.rewards_pending} pending`) : "—"}
                     </button>
                   </td>
                   <td className="ops-customer-secondary">

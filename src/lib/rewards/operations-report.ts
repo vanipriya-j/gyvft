@@ -4,6 +4,7 @@ import type { Sql } from "postgres";
 import { withTransaction } from "@/lib/database/client";
 import { AppError } from "@/lib/errors/app-error";
 import { wholePoints } from "./policy";
+import { rewardHoldSql } from "./hold-clock";
 import { rewardExplanation, rewardSources } from "./explanation";
 import type { RewardSourcePage } from "./operations-model";
 import type {
@@ -30,7 +31,15 @@ const PEOPLE = `SELECT 'wallet:'||w.customer_id AS key,w.customer_id,a.id AS acc
 const LOT_NET =
   "earned-spent-held-expired-LEAST(COALESCE((to_jsonb(l)->>'removed')::int,0),GREATEST(0,earned-spent-held-expired))";
 async function people(tx: Sql) {
-  return PEOPLE + " " + (await mergedAccountFilter(tx));
+  const [ready] =
+    await tx`SELECT to_regclass('gyvft_customer_rollout') IS NOT NULL AS ready`;
+  const query = ready.ready
+    ? PEOPLE.replace(
+        "COALESCE(p.name,'') AS name",
+        "COALESCE(NULLIF(p.name,''),(SELECT c.name FROM gyvft_customer_rollout c WHERE c.customer_id=w.customer_id),'') AS name",
+      )
+    : PEOPLE;
+  return query + " " + (await mergedAccountFilter(tx));
 }
 /** Matches the wallet report's per-wallet clamp and verified/account email association. */
 export const rewardAccountAvailableJoin = `LEFT JOIN LATERAL (
@@ -46,10 +55,10 @@ const BALANCES = `LEFT JOIN LATERAL (
   FROM gyvft_reward_lots l WHERE customer_id=s.customer_id
   ) b ON true
   LEFT JOIN LATERAL (
-  SELECT COALESCE(sum(CASE WHEN COALESCE(paid_at,updated_at)>now()-interval '14 days' THEN basis ELSE 0 END),0) AS pending_paise,
-  COALESCE(sum(CASE WHEN COALESCE(paid_at,updated_at)<=now()-interval '14 days' THEN basis ELSE 0 END),0) AS mature_paise
-  FROM (SELECT paid_at,updated_at,CASE WHEN classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN reviewed_paise WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS basis
-    FROM gyvft_reward_orders WHERE customer_id=s.customer_id AND authorised) earning
+  SELECT COALESCE(sum(CASE WHEN hold_time IS NULL OR hold_time>now()-interval '14 days' THEN basis ELSE 0 END),0) AS pending_paise,
+  COALESCE(sum(CASE WHEN hold_time<=now()-interval '14 days' THEN basis ELSE 0 END),0) AS mature_paise
+  FROM (SELECT ${rewardHoldSql("o")} AS hold_time,CASE WHEN classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN reviewed_paise WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS basis
+    FROM gyvft_reward_orders o WHERE customer_id=s.customer_id AND authorised) earning
   ) o ON true`;
 const date = (v: unknown) =>
   v ? (v instanceof Date ? v : new Date(String(v))).toISOString() : null;

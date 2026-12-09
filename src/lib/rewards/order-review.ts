@@ -1,4 +1,5 @@
 import "server-only";
+import { rewardAvailableAt, rewardHoldSql } from "./hold-clock";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Sql } from "postgres";
 import { z } from "zod";
@@ -11,13 +12,7 @@ import {
   rewardOrderFact,
   type RawRewardOrder,
 } from "@/services/shopify/rewards";
-import {
-  classifyOrder,
-  paise,
-  rewardsPolicy,
-  wholePoints,
-  dayMs,
-} from "./policy";
+import { classifyOrder, paise, rewardsPolicy, wholePoints } from "./policy";
 import {
   fingerprint,
   lockWallet,
@@ -81,12 +76,6 @@ function evidence(raw: ReviewOrder, customer: string) {
     );
   return { fact, policy: classifyOrder(fact), hash: fingerprint(fact) };
 }
-const availableAt = (paid: string | null) =>
-  paid
-    ? new Date(
-        new Date(paid).getTime() + rewardsPolicy.holdDays * dayMs,
-      ).toISOString()
-    : null;
 export async function orderReviewDetails(
   customer: string,
   id: string,
@@ -139,7 +128,9 @@ export async function orderReviewDetails(
           )
       : 0,
     candidatePaise: fact.eligiblePaise,
-    availableAt: availableAt(fact.paidAt),
+    availableAt:
+      rewardAvailableAt({ ...stored, paid_at: fact.paidAt })?.toISOString() ||
+      null,
     authorised: !!stored.authorised,
     reviewed:
       !!stored.reviewed_version &&
@@ -155,7 +146,7 @@ export async function orderReviewDetails(
 }
 async function pending(tx: Sql, id: string) {
   const [r] =
-    await tx`SELECT COALESCE(sum(basis) FILTER(WHERE paid_time>now()-interval '14 days'),0) AS pending,COALESCE(sum(basis) FILTER(WHERE paid_time<=now()-interval '14 days'),0) AS mature FROM (SELECT COALESCE(paid_at,updated_at) AS paid_time,CASE WHEN classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN COALESCE(reviewed_paise,0) WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS basis FROM gyvft_reward_orders WHERE customer_id=${id} AND authorised) q`;
+    await tx`SELECT COALESCE(sum(basis) FILTER(WHERE paid_time IS NULL OR paid_time>now()-interval '14 days'),0) AS pending,COALESCE(sum(basis) FILTER(WHERE paid_time<=now()-interval '14 days'),0) AS mature FROM (SELECT ${tx.unsafe(rewardHoldSql("o"))} AS paid_time,CASE WHEN classification='excluded' THEN 0 WHEN reviewed_version=updated_at THEN COALESCE(reviewed_paise,0) WHEN classification='d2c' THEN eligible_paise ELSE 0 END AS basis FROM gyvft_reward_orders o WHERE customer_id=${id} AND authorised) q`;
   return wholePoints(
     Number(r.pending),
     wholePoints(Number(r.mature)).carryPaise,
@@ -297,7 +288,10 @@ export async function previewOrderReview(rawInput: unknown) {
         debt: after.debt,
         decision: i.decision,
         eligiblePaise: i.eligiblePaise,
-        availableAt: availableAt(rewardOrderFact(raw).paidAt),
+        availableAt:
+          rewardAvailableAt(
+            await storedOrder(tx, i.customerId, i.orderId),
+          )?.toISOString() || null,
       });
     });
   } catch (e) {
@@ -364,7 +358,7 @@ export async function applyOrderReview(rawInput: unknown, token: string) {
     return {
       message:
         i.decision === "retail"
-          ? "Order approved and allocated. Its points follow the payment hold and expiry rules."
+          ? "Order approved and allocated. Its points follow the recorded hold and expiry rules."
           : "Order excluded from rewards. The reason is saved.",
       alreadyApplied: false,
       points,

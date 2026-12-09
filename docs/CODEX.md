@@ -4,6 +4,10 @@
 
 Repo: `vanipriya-j/gyvft` · Branch of truth: `main` · Tagline: _Your story. Our telling._
 
+## All-client import and delivery holds — 9 December 2026
+
+The owner requested all Aarla clients, a missing-contact list, ordinary retail points without per-order approval, separate B2B/large holds and daily maturity checks. Operations Rewards now offers one owner-started, resumable native import with a durable contact inventory, contact/hold/error filters and complete CSV exports. Valid emails preserve/reuse logins; no-email buyers retain flagged native wallets without fabricated accounts. Native current merchandise totals repair ordinary manual-order zero-line snapshots while exclusions and manual deductions remain intact. New/unearned allocations use confirmed delivery + 14 days; the owner explicitly rejected fulfillment-date fallback for historical orders. Already-issued legacy credits retain their clock. Daily authenticated cron routes check delivery holds and continue saved imports; deployment does not run the additive scoped migration, send invitations or execute a live batch. Current connected GYVFT tools lack these Operations writes. See [all-client import, timing and validation](ALL-CLIENT-REWARDS-ROLLOUT.md).
+
 ## Outreach content and call notes correction — 6 December 2026
 
 The owner reported that the timing gates left only template headings/descriptions. Outreach now always shows complete scripts, including immediate client previews during failed/slow reads. Initial four-day timing is a notice, not a recording lock; unconfirmed email history cannot produce a sent-email claim. Feedback without a qualifying delivery shows a labelled full preview and retains the no-recent-order notice. Callers select an outcome, add up to 3,000 characters of private call notes, and explicitly save both; note-only saves work without invitation/order evidence. Notes and named attribution appear in recent history and participate in immutable retry matching, while general audit logs exclude the free text. Existing histories are retained and no new migration is required. See [calling workflow](CUSTOMER-CALL-OUTREACH.md).

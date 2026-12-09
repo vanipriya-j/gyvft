@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { reportCsv } from "@/lib/customer/conversion-model";
 import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
+import { ClientRollout } from "./client-rollout";
 import { ZeroRewardRepair } from "./zero-reward-repair";
 import { OrderReview } from "./order-review";
 import { CustomerRewards } from "./customer-rewards";
@@ -56,6 +57,7 @@ export function RewardsDesk({
     [busy, setBusy] = useState(false),
     [enabled, setEnabled] = useState(false),
     [customerRevision, setCustomerRevision] = useState(0),
+    [inspectedTarget, setInspectedTarget] = useState<RewardTarget | null>(null),
     [preview, setPreview] = useState<{
       id: string;
       order_count: number;
@@ -178,11 +180,22 @@ export function RewardsDesk({
           Refresh
         </button>
       </div>
-      {ownerAccess && (
-        <Link className="app-button self-start" href="/setup/customer-pilot">
-          Prepare next 50 customers & rewards
-        </Link>
-      )}
+      <ClientRollout
+        onInspect={(id) => {
+          setInspectedTarget({ kind: "wallet", id });
+          document
+            .getElementById("client-reward-detail")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+        post={post}
+        ownerAccess={ownerAccess}
+        onChanged={() => {
+          setCustomerRevision((v) => v + 1);
+          void post({ op: "status" })
+            .then(accept)
+            .catch((e) => setMessage(e.message));
+        }}
+      />
       <div className="min-h-7" role="status" aria-live="polite">
         {busy && (
           <span className="inline-flex items-center gap-2">
@@ -234,12 +247,14 @@ export function RewardsDesk({
               </section>
             ))}
           </div>
-          <CustomerRewards
-            post={post}
-            initialSearch={initialSearch}
-            revision={customerRevision}
-            initialTarget={initialTarget}
-          />
+          <div id="client-reward-detail" className="scroll-mt-24">
+            <CustomerRewards
+              post={post}
+              initialSearch={initialSearch}
+              revision={customerRevision}
+              initialTarget={inspectedTarget || initialTarget}
+            />
+          </div>
           {ownerAccess && (
             <section className="app-panel">
               <p className="mb-5 text-sm text-olive-dark">

@@ -2269,11 +2269,14 @@ export function B2CAdmin({
                 description="People you’re creating thoughtful gifts for."
                 showMetaOnMobile
                 meta={
+                  <div className="flex flex-wrap items-center gap-2">
+                  {(!staffActor || staffActor.role === "owner") && <Link className="app-button" href="/operations/rewards#client-import">Import all Aarla clients</Link>}
                   <OperationsCustomerIntake
                     post={intakePost}
                     onSaved={refreshIntake}
                     onOpenRequest={(id) => open(id, "brief")}
                   />
+                  </div>
                 }
               />
             )}

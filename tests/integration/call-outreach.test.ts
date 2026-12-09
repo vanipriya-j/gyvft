@@ -367,7 +367,7 @@ describe.skipIf(!uri)("customer calling desk on disposable SQL", () => {
     );
     expect(r.history[0]).toMatchObject({
       outcome: "call_back",
-      notes: input.notes,
+      notes: "Asked for a call next Tuesday.\nNeeds 25 return gifts.",
       operator: "Kalaivani",
     });
     await expect(

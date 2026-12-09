@@ -61,7 +61,7 @@ describe.skipIf(!uri)(
       const url = new URL(uri!);
       if (
         url.hostname !== "127.0.0.1" ||
-        url.port !== "55447" ||
+        !["55447", "55457"].includes(url.port) ||
         url.pathname !== "/gyvft_gallery_test"
       )
         throw Error("Dedicated localhost report fixture required");

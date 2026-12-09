@@ -148,7 +148,13 @@ export async function operationsRewardView() {
 }
 export async function reconcileDueRewards(limit = 20, budgetMs = 25000) {
   const started = Date.now();
-  await refreshDueWallets();
+  for (
+    let batch = 0;
+    batch < 30 && Date.now() - started < Math.min(12000, budgetMs);
+    batch++
+  ) {
+    if ((await refreshDueWallets()) < 50) break;
+  }
   await rewardSettings();
   const due =
     await getSql()`SELECT id FROM gyvft_reward_coupons WHERE state IN ('creating','active','uncertain') ORDER BY checked_at NULLS FIRST,created_at LIMIT ${limit}`;

@@ -1,5 +1,12 @@
 import { operationsHandler } from "@/lib/operations/access";
 import {
+  clientRolloutStatus,
+  beginClientRollout,
+  scanClientRollout,
+  processClientRollout,
+  clientRolloutReport,
+} from "@/lib/rewards/client-rollout";
+import {
   zeroRewardCandidates,
   previewZeroRewardAccount,
 } from "@/lib/rewards/zero-repair";
@@ -45,6 +52,33 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("rollout_status") }).strict(),
+  z
+    .object({
+      op: z.literal("rollout_begin"),
+      businessHoldPaise: z
+        .number()
+        .int()
+        .min(10000)
+        .max(100000000)
+        .default(2500000),
+      confirm: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("rollout_scan"),
+      after: z.string().max(2048).nullable().default(null),
+    })
+    .strict(),
+  z.object({ op: z.literal("rollout_process") }).strict(),
+  z
+    .object({
+      op: z.literal("rollout_report"),
+      filter: z.enum(["all", "contacts", "held", "errors"]).default("all"),
+      after: z.string().max(128).nullable().default(null),
+    })
+    .strict(),
   z
     .object({
       op: z.literal("zero_customers"),
@@ -176,6 +210,27 @@ async function handle(request: Request) {
         403,
       );
     const body = command.parse(await customerJson(request, 4096));
+    if (body.op === "rollout_status")
+      return customerReply({ ok: true, result: await clientRolloutStatus() });
+    if (body.op === "rollout_begin")
+      return customerReply({
+        ok: true,
+        result: await beginClientRollout({
+          businessHoldPaise: body.businessHoldPaise,
+        }),
+      });
+    if (body.op === "rollout_scan")
+      return customerReply({
+        ok: true,
+        result: await scanClientRollout(body.after),
+      });
+    if (body.op === "rollout_process")
+      return customerReply({ ok: true, result: await processClientRollout() });
+    if (body.op === "rollout_report")
+      return customerReply({
+        ok: true,
+        result: await clientRolloutReport(body.filter, body.after),
+      });
     if (body.op === "zero_customers")
       return customerReply({
         ok: true,
