@@ -54,7 +54,9 @@ async function bodyData(
     size += r.value.byteLength;
     if (size > limit) {
       void reader.cancel();
-      throw new AppError("VALIDATION_ERROR", "Request is too large.");
+      throw new AppError("VALIDATION_ERROR", "Request is too large.", {
+        status: 413,
+      });
     }
     chunks.push(r.value);
   }

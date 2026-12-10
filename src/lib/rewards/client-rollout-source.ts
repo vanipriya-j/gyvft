@@ -45,6 +45,25 @@ export const ROLLOUT_CONTACTS =
 export const ROLLOUT_CUSTOMER =
   `query GYVFTClientContact($id:ID!) { customer(id:$id) { ...GYVFTClientContact } }` +
   ROLLOUT_CONTACT_FIELDS;
+export const ROLLOUT_INVITATION_CONTACTS =
+  `query GYVFTClientInvitationContacts($ids:[ID!]!){nodes(ids:$ids){__typename ... on Customer {...GYVFTClientContact}}}` +
+  ROLLOUT_CONTACT_FIELDS;
+export async function fetchRolloutInvitationContacts(ids: string[]) {
+  if (ids.length > 25 || new Set(ids).size !== ids.length)
+    throw rewardConflict("Invalid invitation contact batch.");
+  const r = await read<{ nodes: (RolloutNativeCustomer | null)[] }>(
+    ROLLOUT_INVITATION_CONTACTS,
+    { ids },
+  );
+  const contacts = r.nodes.filter(
+    (c): c is RolloutNativeCustomer => !!c && ids.includes(c.id),
+  );
+  if (new Set(contacts.map((c) => c.id)).size !== contacts.length)
+    throw rewardConflict(
+      "Contact identities repeated; invitations remain queued.",
+    );
+  return new Map(contacts.map((c) => [c.id, c]));
+}
 export const ROLLOUT_ORDER_FIELDS = `fragment GYVFTClientOrder on Order {
  ...GYVFTRewardOrder name displayFulfillmentStatus
  currentSubtotalPriceSet { shopMoney { amount currencyCode } } currentTotalTaxSet { shopMoney { amount currencyCode } }

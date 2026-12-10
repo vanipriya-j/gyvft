@@ -1,3 +1,11 @@
+import {
+  rolloutInvitationStatus,
+  rolloutInvitationPreview,
+  enableRolloutInvitations,
+  pauseRolloutInvitations,
+  processRolloutInvitations,
+  invitationAutomationInput,
+} from "@/lib/customer/rollout-invitations";
 import { operationsHandler } from "@/lib/operations/access";
 import {
   clientRolloutStatus,
@@ -52,6 +60,22 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("invitation_status") }).strict(),
+  z
+    .object({
+      op: z.literal("invitation_preview"),
+      input: invitationAutomationInput,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal("invitation_enable"),
+      input: invitationAutomationInput,
+      confirm: z.literal(true),
+    })
+    .strict(),
+  z.object({ op: z.literal("invitation_pause") }).strict(),
+  z.object({ op: z.literal("invitation_process") }).strict(),
   z.object({ op: z.literal("rollout_status") }).strict(),
   z
     .object({
@@ -210,6 +234,31 @@ async function handle(request: Request) {
         403,
       );
     const body = command.parse(await customerJson(request, 4096));
+    if (body.op === "invitation_status")
+      return customerReply({
+        ok: true,
+        result: await rolloutInvitationStatus(),
+      });
+    if (body.op === "invitation_preview")
+      return customerReply({
+        ok: true,
+        result: await rolloutInvitationPreview(body.input),
+      });
+    if (body.op === "invitation_enable")
+      return customerReply({
+        ok: true,
+        result: await enableRolloutInvitations(body.input),
+      });
+    if (body.op === "invitation_pause")
+      return customerReply({
+        ok: true,
+        result: await pauseRolloutInvitations(),
+      });
+    if (body.op === "invitation_process")
+      return customerReply({
+        ok: true,
+        result: await processRolloutInvitations(),
+      });
     if (body.op === "rollout_status")
       return customerReply({ ok: true, result: await clientRolloutStatus() });
     if (body.op === "rollout_begin")

@@ -1,4 +1,9 @@
 import {
+  rolloutInvitationsFile,
+  rolloutInvitationsChecksum,
+  rolloutInvitationsPrerequisites,
+} from "./rollout-invitations-activation";
+import {
   operationsAccessFile,
   operationsAccessChecksum,
 } from "./operations-access-activation";
@@ -67,6 +72,7 @@ const migrationDirectory = path.join(process.cwd(), "supabase", "migrations");
 // Transaction-scoped: safe with connection pooling, shared by web and CLI runners.
 const migrationLock = 714093821;
 export type MigrationScope =
+  | "rollout-invitations"
   | "customer-rollout"
   | "operations-access"
   | "campaigns"
@@ -119,6 +125,7 @@ export async function migrationFiles(scope: MigrationScope = "all") {
     .filter((file) => /^\d+_[a-zA-Z0-9_-]+\.sql$/.test(file))
     .sort();
   if (scope === "all") return files;
+  if (scope === "rollout-invitations") return [rolloutInvitationsFile];
   if (scope === "customer-rollout") return [clientRolloutFile];
   if (scope === "operations-access") return [operationsAccessFile];
   if (scope === "campaigns") return [campaignsFile];
@@ -195,29 +202,31 @@ export async function runPendingMigrations(
       "The Operations access SQL differs from the reviewed version. Nothing was applied.",
     );
   const prerequisites =
-    scope === "customer-rollout"
-      ? [...clientRolloutPrerequisites]
-      : scope === "campaigns"
-        ? [...campaignsPrerequisites]
-        : scope === "reward-adjustments"
-          ? [...rewardAdjustmentsPrerequisites]
-          : scope === "email-reports"
-            ? [...emailReportsPrerequisites]
-            : scope === "onboarding"
-              ? [...onboardingPrerequisites]
-              : scope === "rewards"
-                ? [...rewardsPrerequisites]
-                : scope === "agent-operations"
-                  ? [...agentOperationsPrerequisites]
-                  : scope === "shipping"
-                    ? (await migrationFiles("customer")).filter(
-                        (id) => id < shippingFile,
-                      )
-                    : scope === "option-images" || scope === "agent-proposals"
-                      ? [...optionImagesPrerequisites]
-                      : scope === "operations-intake"
-                        ? [...operationsIntakePrerequisites]
-                        : [];
+    scope === "rollout-invitations"
+      ? [...rolloutInvitationsPrerequisites]
+      : scope === "customer-rollout"
+        ? [...clientRolloutPrerequisites]
+        : scope === "campaigns"
+          ? [...campaignsPrerequisites]
+          : scope === "reward-adjustments"
+            ? [...rewardAdjustmentsPrerequisites]
+            : scope === "email-reports"
+              ? [...emailReportsPrerequisites]
+              : scope === "onboarding"
+                ? [...onboardingPrerequisites]
+                : scope === "rewards"
+                  ? [...rewardsPrerequisites]
+                  : scope === "agent-operations"
+                    ? [...agentOperationsPrerequisites]
+                    : scope === "shipping"
+                      ? (await migrationFiles("customer")).filter(
+                          (id) => id < shippingFile,
+                        )
+                      : scope === "option-images" || scope === "agent-proposals"
+                        ? [...optionImagesPrerequisites]
+                        : scope === "operations-intake"
+                          ? [...operationsIntakePrerequisites]
+                          : [];
   if (
     scope === "agent-operations" &&
     (createHash("sha256").update(migrations[0].contents).digest("hex") !==
@@ -299,6 +308,14 @@ export async function runPendingMigrations(
   )
     throw new MigrationPreconditionError(
       "Campaign storage differs from the reviewed version. Nothing was applied.",
+    );
+  if (
+    scope === "rollout-invitations" &&
+    createHash("sha256").update(migrations[0].contents).digest("hex") !==
+      rolloutInvitationsChecksum
+  )
+    throw new MigrationPreconditionError(
+      "Invitation automation storage differs from the reviewed version. Nothing was applied.",
     );
   const applied: string[] = [];
   if (
