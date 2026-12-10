@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { reportCsv } from "@/lib/customer/conversion-model";
 import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
+import { RolloutInvitations } from "./rollout-invitations";
 import { ClientRollout } from "./client-rollout";
 import { ZeroRewardRepair } from "./zero-reward-repair";
 import { OrderReview } from "./order-review";
@@ -180,6 +181,7 @@ export function RewardsDesk({
           Refresh
         </button>
       </div>
+      <RolloutInvitations post={post} ownerAccess={ownerAccess} />
       <ClientRollout
         onInspect={(id) => {
           setInspectedTarget({ kind: "wallet", id });

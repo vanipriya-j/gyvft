@@ -39,6 +39,14 @@
     {
       "path": "/api/cron/client-import",
       "schedule": "15 4 * * *"
+    },
+    {
+      "path": "/api/cron/customer-invitations",
+      "schedule": "20 4 * * *"
+    },
+    {
+      "path": "/api/cron/customer-invitation-recovery",
+      "schedule": "20 10 * * *"
     }
   ]
 }

@@ -22,6 +22,8 @@ Customer signup/sign-in uses GYVFT-owned database accounts and secure session co
 
 ## Customer portal guides
 
+- [Automatic invitation emails for imported Aarla clients](docs/AUTOMATIC-CLIENT-INVITATIONS.md)
+
 - [Import all Aarla clients, missing contacts and delivery-based points](docs/ALL-CLIENT-REWARDS-ROLLOUT.md)
 
 - [Customer campaigns: New Year bonuses, scheduling and results](docs/CAMPAIGNS.md)

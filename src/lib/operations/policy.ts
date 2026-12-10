@@ -53,6 +53,8 @@ const requestWrites = new Set([
   "shipping_pickup",
 ]);
 const rewardReads = new Set([
+  "invitation_status",
+  "invitation_preview",
   "rollout_status",
   "rollout_report",
   "status",

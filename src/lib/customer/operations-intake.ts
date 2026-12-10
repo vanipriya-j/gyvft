@@ -1,4 +1,9 @@
 import "server-only";
+import {
+  guardAutomaticInvitation,
+  rolloutInvitationsReady,
+  AutomaticInvitationSkipped,
+} from "./rollout-invitation-guard";
 import { mergedAccountFilter } from "./account-merge-records";
 import {
   trackInvitation,
@@ -280,13 +285,41 @@ type SetupMail = {
 export async function sendOperationsSetupEmail(
   accountId: string,
   requestId: string,
+  automatic?: { recipient: string },
 ) {
   const sql = getSql();
   await requireReady(sql);
   const mail = await sql.begin(async (rawTx) => {
     const tx = rawTx as unknown as Sql;
+    if (automatic)
+      await guardAutomaticInvitation(
+        tx,
+        accountId,
+        requestId,
+        automatic.recipient,
+      );
     const [account] =
       await tx`SELECT id,email,is_active FROM gyvft_customer_accounts WHERE id=${accountId}::uuid FOR UPDATE`;
+    if (automatic && account?.email !== automatic.recipient)
+      throw new AutomaticInvitationSkipped(
+        "The customer's email changed before sending.",
+      );
+    if (automatic) {
+      const [p] =
+        await tx`SELECT EXISTS(SELECT 1 FROM gyvft_operations_intakes WHERE account_id=${accountId}::uuid AND created_account) AND NOT EXISTS(SELECT 1 FROM gyvft_customer_password_resets WHERE account_id=${accountId}::uuid AND used_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM gyvft_customer_onboarding WHERE account_id=${accountId}::uuid) AS pending`;
+      if (!account?.is_active || !p.pending)
+        throw new AutomaticInvitationSkipped(
+          "The customer has already set up the account or it is inactive.",
+        );
+    }
+    if (!automatic && (await rolloutInvitationsReady(tx))) {
+      const [active] =
+        await tx`SELECT invite_id FROM gyvft_customer_rollout r WHERE r.account_id=${accountId}::uuid AND r.invite_state='sending' AND r.invite_lease_until>now() AND r.invite_id<>${requestId}::uuid AND EXISTS(SELECT 1 FROM gyvft_customer_setup_emails e WHERE e.id=r.invite_id)`;
+      if (active)
+        throw new OperationsIntakeError(
+          "An automatic invitation is being sent. Refresh before starting another email.",
+        );
+    }
     if (!account?.is_active || demoAccountIds.includes(accountId))
       throw new OperationsIntakeError("Choose an active customer account.");
     const [prior] = await tx<
@@ -348,7 +381,11 @@ export async function sendOperationsSetupEmail(
   const claimed = await sql.begin(async (rawTx) => {
     const tx = rawTx as unknown as Sql;
     const [account] =
-      await tx`SELECT is_active FROM gyvft_customer_accounts WHERE id=${accountId}::uuid FOR KEY SHARE`;
+      await tx`SELECT is_active,email FROM gyvft_customer_accounts WHERE id=${accountId}::uuid FOR KEY SHARE`;
+    if (account?.email !== mail.recipient)
+      throw new OperationsIntakeError(
+        "The customer's email changed. This saved invitation will not be sent to the previous address.",
+      );
     if (!account?.is_active)
       throw new OperationsIntakeError(
         "This account was merged or disabled. Refresh the customer list.",
